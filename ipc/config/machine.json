@@ -260,6 +260,9 @@
   "hmi": {
     "_defaultAdminPasswordHash": "帳號資料庫是空的（第一次開機）時建立 admin 帳號用的出廠密碼，只存雜湊不存明碼。換密碼：AldChamber --hash-password 新密碼，把輸出貼到這裡。已建立的帳號請在「使用者」頁改。",
     "defaultAdminPasswordHash": "pbkdf2-sha256$100000$vRbIMHBnZj5hC9f3I7CnTQ==$ot7KNS5i82EhHIJwoGVaGuefWUEcvxGMlOJgoAtJ5do=",
-    "idleLogoutMinutes": 30
+    "idleLogoutMinutes": 30,
+    "machineSerial": "",
+    "_serviceKey": "原廠服務碼金鑰，設備商出貨時寫入；空白 = 不能用原廠服務登入。當天服務碼：AldChamber --service-code 金鑰 序號 [日期]。",
+    "serviceKey": ""
   }
 }

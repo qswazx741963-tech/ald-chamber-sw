@@ -24,7 +24,7 @@ public sealed class DataTests : IDisposable
         Assert.False(Access.Can(UserRole.Operator, Permission.EditRecipe));
         Assert.True(Access.Can(UserRole.Engineer, Permission.ManualControl));
         Assert.False(Access.Can(UserRole.Engineer, Permission.ManageUsers));
-        Assert.All(Enum.GetValues<Permission>(), p => Assert.True(Access.Can(UserRole.Admin, p)));
+        Assert.All(Enum.GetValues<Permission>().Where(p => p != Permission.ServiceConfig), p => Assert.True(Access.Can(UserRole.Admin, p)));
     }
 
     [Fact]
@@ -37,10 +37,10 @@ public sealed class DataTests : IDisposable
         Assert.Null(u.Login("admin", "wrong"));
         Assert.Null(u.Login("nobody", "admin"));
 
-        u.SetPassword("admin", "s3cret");
+        u.SetPassword("admin", "s3cret-pw");
         Assert.False(u.DefaultPasswordInUse);
         Assert.Null(u.Login("admin", "admin"));
-        Assert.Equal(UserRole.Admin, u.Login("admin", "s3cret"));
+        Assert.Equal(UserRole.Admin, u.Login("admin", "s3cret-pw"));
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class DataTests : IDisposable
         Assert.Equal(UserRole.Admin, u.Login("admin", "Factory#123"));
         Assert.Null(u.Login("admin", "admin"));
         Assert.True(u.DefaultPasswordInUse);
-        u.SetPassword("admin", "changed!");
+        u.SetPassword("admin", "changed!!");
         Assert.False(u.DefaultPasswordInUse);
     }
 
@@ -74,12 +74,14 @@ public sealed class DataTests : IDisposable
     {
         using (var u = new UserStore(_db))
         {
-            u.Add("op1", UserRole.Operator, "1234");
-            u.Add("陳工程師", UserRole.Engineer, "abcd");
-            Assert.Throws<ArgumentException>(() => u.Add("OP1", UserRole.Operator, "1234"));     // 重複
-            Assert.Throws<ArgumentException>(() => u.Add("x", UserRole.Operator, "12"));         // 密碼太短
-            Assert.Throws<ArgumentException>(() => u.Add("v", UserRole.Viewer, "1234"));
-            Assert.Equal(UserRole.Engineer, u.Login("陳工程師", "abcd"));
+            u.Add("op1", UserRole.Operator, "12345678");
+            u.Add("陳工程師", UserRole.Engineer, "abcdefgh");
+            Assert.Throws<ArgumentException>(() => u.Add("OP1", UserRole.Operator, "12345678"));     // 重複
+            Assert.Throws<ArgumentException>(() => u.Add("x", UserRole.Operator, "1234567"));        // 密碼少於 8 字
+            Assert.Throws<ArgumentException>(() => u.Add("v", UserRole.Viewer, "12345678"));
+            Assert.Throws<ArgumentException>(() => u.Add("svc", UserRole.Service, "12345678"));   // 原廠不建帳號
+            Assert.Throws<ArgumentException>(() => u.SetRole("op1", UserRole.Service));
+            Assert.Equal(UserRole.Engineer, u.Login("陳工程師", "abcdefgh"));
 
             Assert.Throws<InvalidOperationException>(() => u.Delete("admin"));                  // 唯一的管理員
             Assert.Throws<InvalidOperationException>(() => u.SetRole("admin", UserRole.Operator));
@@ -93,6 +95,54 @@ public sealed class DataTests : IDisposable
             Assert.Equal(new[] { "op1", "陳工程師" }, u2.List().Select(x => x.Name));
             Assert.Null(u2.Login("admin", "admin"));
         }
+    }
+
+    [Fact]
+    public void Users_FiveFailures_Lock15Minutes()
+    {
+        using var u = new UserStore(_db);
+        var now = new DateTime(2026, 12, 15, 8, 0, 0, DateTimeKind.Utc);
+        u.Now = () => now;
+        u.Add("op1", UserRole.Operator, "12345678");
+        for (int k = 0; k < 4; k++) Assert.Null(u.Login("op1", "bad"));
+        Assert.Equal(4, u.Failures("op1"));
+        Assert.Equal(UserRole.Operator, u.Login("op1", "12345678"));   // 第 5 次前答對 → 歸零
+        Assert.Equal(0, u.Failures("op1"));
+        for (int k = 0; k < 5; k++) Assert.Null(u.Login("OP1", "bad"));
+        Assert.NotNull(u.LockRemaining("op1"));
+        Assert.Null(u.Login("op1", "12345678"));                       // 鎖住中，對的也不行
+        now += TimeSpan.FromMinutes(15) + TimeSpan.FromSeconds(1);
+        Assert.Null(u.LockRemaining("op1"));
+        Assert.Equal(UserRole.Operator, u.Login("op1", "12345678"));
+    }
+
+    [Fact]
+    public void ServiceCode_DailyAndKeyed()
+    {
+        var d = new DateOnly(2026, 12, 15);
+        var c = ServiceCode.For("k3y", "ALD-0002", d);
+        Assert.Matches("^[0-9]{8}$", c);
+        Assert.True(ServiceCode.Verify("k3y", "ald-0002", d, c));             // 序號不分大小寫
+        Assert.False(ServiceCode.Verify("k3y", "ALD-0002", d.AddDays(1), c)); // 隔天失效
+        Assert.False(ServiceCode.Verify("other", "ALD-0002", d, c));
+        Assert.False(ServiceCode.Verify("k3y", "ALD-0003", d, c));
+        Assert.False(ServiceCode.Verify("", "ALD-0002", d, c));               // 沒金鑰 = 停用
+        Assert.Equal("", Repo.Config.Hmi.ServiceKey);                          // repo 不放金鑰
+    }
+
+    [Fact]
+    public void Access_FiveLevels()
+    {
+        Assert.True(Access.Can(UserRole.Operator, Permission.HeaterProfile));
+        Assert.False(Access.Can(UserRole.Operator, Permission.EditHeaterProfile));
+        Assert.True(Access.Can(UserRole.Operator, Permission.Recovery));
+        Assert.False(Access.Can(UserRole.Operator, Permission.ResumeAld));
+        Assert.True(Access.Can(UserRole.Engineer, Permission.ResumeAld));
+        Assert.True(Access.Can(UserRole.Engineer, Permission.ChamberMaintenance));
+        Assert.False(Access.Can(UserRole.Admin, Permission.ServiceConfig));    // 客戶管理員不能改互鎖類
+        Assert.All(Enum.GetValues<Permission>(), p => Assert.True(Access.Can(UserRole.Service, p)));
+        Assert.False(ControlModes.Allowed(ControlMode.Online, Permission.HeaterProfile));
+        Assert.True(ControlModes.Allowed(ControlMode.Online, Permission.Recovery));    // 一鍵復原 ONLINE 也能用
     }
 
     [Fact]

@@ -338,6 +338,13 @@ public sealed record HmiConfig
     public string DefaultAdminPasswordHash { get; init; } = "";
     /// <summary>幾分鐘沒有操作自動登出。</summary>
     public int IdleLogoutMinutes { get; init; } = 30;
+    /// <summary>機台序號（原廠服務碼用，也顯示在系統頁）。</summary>
+    public string MachineSerial { get; init; } = "";
+    /// <summary>
+    /// 原廠服務碼金鑰（設備商保管，出貨時寫入）。空白 = 不能用原廠服務登入。
+    /// 當天服務碼 = HMAC-SHA256(金鑰, 序號|日期) 取 8 位數字，見 Ald.Core.ServiceCode。
+    /// </summary>
+    public string ServiceKey { get; init; } = "";
 }
 
 public sealed record DataLogConfig

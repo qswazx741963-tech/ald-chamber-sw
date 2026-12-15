@@ -8,11 +8,18 @@ namespace Ald.Data;
 /// 使用者帳號（SQLite users 表）。密碼只存 PBKDF2-SHA256 雜湊 + 隨機 salt，不存明碼。
 /// 第一次啟動沒有任何帳號時建立 admin，密碼 = config hmi.defaultAdminPasswordHash（出廠密碼，只存雜湊；空白 = admin），
 /// 還沒改之前畫面會提醒。至少要留一個管理員。
+/// 2026-12-15 帳號規則：密碼 8–64 字；同一帳號連錯 5 次鎖 15 分鐘（記在記憶體，重開程式解除）；
+/// 「原廠服務」不建帳號（用當天服務碼，見 ServiceCode）。
 /// </summary>
 public sealed class UserStore : IDisposable
 {
     public const string DefaultAdmin = "admin";
     private const int Iterations = 100_000;
+    public const int MinPassword = 8, MaxPassword = 64, MaxFailures = 5;
+    public static readonly TimeSpan LockTime = TimeSpan.FromMinutes(15);
+    private readonly Dictionary<string, (int Count, DateTime Until)> _fail = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>時間來源（測試用）。</summary>
+    public Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
     private readonly SqliteConnection _db;
     private readonly object _lock = new();
     private readonly (byte[] Salt, byte[] Hash, int Iter) _default;
@@ -22,7 +29,12 @@ public sealed class UserStore : IDisposable
     /// <param name="defaultAdminHash">EncodeHash 格式；null / 空白 = 密碼 admin</param>
     public UserStore(string path, string? defaultAdminHash = null)
     {
-        _default = string.IsNullOrWhiteSpace(defaultAdminHash) ? DecodeHash(EncodeHash(DefaultAdmin)) : DecodeHash(defaultAdminHash);
+        if (string.IsNullOrWhiteSpace(defaultAdminHash))
+        {
+            var (salt, hash) = Hash(DefaultAdmin);   // 沒設出廠密碼 = admin（只給開發 / 模擬，第一次登入後就要改）
+            _default = (salt, hash, Iterations);
+        }
+        else _default = DecodeHash(defaultAdminHash);
         _db = Db.Open(path);
         Db.Migrate(_db, "users",
             """
@@ -82,29 +94,62 @@ public sealed class UserStore : IDisposable
         }
     }
 
-    /// <summary>帳號密碼正確回傳等級，錯誤回傳 null（不分帳號不存在或密碼錯）。</summary>
+    /// <summary>帳號密碼正確回傳等級，錯誤或鎖住中回傳 null（不分帳號不存在或密碼錯）。</summary>
     public UserRole? Login(string name, string password)
+    {
+        name = name.Trim();
+        lock (_lock)
+        {
+            if (LockRemaining(name) is not null) return null;
+            var role = Check(name, password);
+            if (role is null)
+            {
+                var c = _fail.TryGetValue(name, out var f) ? f.Count + 1 : 1;
+                _fail[name] = c >= MaxFailures ? (0, Now() + LockTime) : (c, DateTime.MinValue);
+            }
+            else _fail.Remove(name);
+            return role;
+        }
+    }
+
+    /// <summary>帳號鎖住剩下的時間；沒鎖 = null。</summary>
+    public TimeSpan? LockRemaining(string name)
     {
         lock (_lock)
         {
-            using var cmd = _db.CreateCommand();
-            cmd.CommandText = "SELECT role, salt, hash, iter FROM users WHERE name = $n";
-            cmd.Parameters.AddWithValue("$n", name.Trim());
-            using var r = cmd.ExecuteReader();
-            if (!r.Read()) return null;
-            var role = (UserRole)r.GetInt32(0);
-            var salt = (byte[])r[1];
-            var hash = (byte[])r[2];
-            var test = Rfc2898DeriveBytes.Pbkdf2(password, salt, r.GetInt32(3), HashAlgorithmName.SHA256, hash.Length);
-            return CryptographicOperations.FixedTimeEquals(test, hash) ? role : null;
+            if (!_fail.TryGetValue(name.Trim(), out var f) || f.Until == DateTime.MinValue) return null;
+            var left = f.Until - Now();
+            if (left > TimeSpan.Zero) return left;
+            _fail.Remove(name.Trim());
+            return null;
         }
+    }
+
+    /// <summary>目前連錯次數（給畫面提示「再錯 N 次會鎖住」）。</summary>
+    public int Failures(string name)
+    {
+        lock (_lock) return _fail.TryGetValue(name.Trim(), out var f) ? f.Count : 0;
+    }
+
+    private UserRole? Check(string name, string password)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT role, salt, hash, iter FROM users WHERE name = $n";
+        cmd.Parameters.AddWithValue("$n", name);
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        var role = (UserRole)r.GetInt32(0);
+        var salt = (byte[])r[1];
+        var hash = (byte[])r[2];
+        var test = Rfc2898DeriveBytes.Pbkdf2(password, salt, r.GetInt32(3), HashAlgorithmName.SHA256, hash.Length);
+        return CryptographicOperations.FixedTimeEquals(test, hash) ? role : null;
     }
 
     public void Add(string name, UserRole role, string password)
     {
         name = CheckName(name);
         CheckPassword(password);
-        if (role == UserRole.Viewer) throw new ArgumentException("帳號等級至少是操作員");
+        CheckRole(role);
         lock (_lock)
         {
             if (Exists(name)) throw new ArgumentException($"帳號 {name} 已存在");
@@ -139,7 +184,7 @@ public sealed class UserStore : IDisposable
 
     public void SetRole(string name, UserRole role)
     {
-        if (role == UserRole.Viewer) throw new ArgumentException("帳號等級至少是操作員");
+        CheckRole(role);
         lock (_lock)
         {
             if (role != UserRole.Admin) KeepOneAdmin(name);
@@ -196,9 +241,15 @@ public sealed class UserStore : IDisposable
         return name;
     }
 
-    private static void CheckPassword(string pw)
+    private static void CheckRole(UserRole role)
     {
-        if (pw.Length is < 4 or > 64) throw new ArgumentException("密碼 4–64 個字");
+        if (role == UserRole.Viewer) throw new ArgumentException("帳號等級至少是操作員");
+        if (role == UserRole.Service) throw new ArgumentException("原廠服務不建帳號（用當天服務碼登入）");
+    }
+
+    public static void CheckPassword(string pw)
+    {
+        if (pw.Length is < MinPassword or > MaxPassword) throw new ArgumentException($"密碼 {MinPassword}–{MaxPassword} 個字");
     }
 
     public void Dispose() => _db.Dispose();
