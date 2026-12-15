@@ -24,7 +24,7 @@ public sealed class WaferMap
 
     public WaferMap(string? path = null) { _path = path; }
 
-    private sealed record FileData(bool? Loadlock, bool? Pm, DateTime Updated, string Note, string? LoadlockId = null, string? PmId = null);
+    private sealed record FileData(bool? Loadlock, bool? Pm, DateTime Updated, string Note, string? LoadlockId = null, string? PmId = null, int SchemaVersion = DataFormat.WaferMap);
     private static readonly JsonSerializerOptions Opt = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
     /// <summary>從檔案讀；沒有檔案或讀不懂 = 全部不明。</summary>
@@ -33,10 +33,11 @@ public sealed class WaferMap
         var m = new WaferMap(path);
         try
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<FileData>(File.ReadAllText(path), Opt) is { } d)
+            if (File.Exists(path) && File.ReadAllText(path) is var json && DataFormat.Check(json, DataFormat.WaferMap, "晶圓位置檔") > 0
+                && JsonSerializer.Deserialize<FileData>(json, Opt) is { } d)
                 (m.Loadlock, m.Pm, m.Updated, m.Note, m.LoadlockId, m.PmId) = (d.Loadlock, d.Pm, d.Updated, d.Note, d.LoadlockId ?? "", d.PmId ?? "");
         }
-        catch (Exception e) when (e is JsonException or IOException) { m.Note = "晶圓位置檔讀取失敗，請重新確認"; }
+        catch (Exception e) when (e is JsonException or IOException or FormatException) { m.Note = "晶圓位置檔讀取失敗，請重新確認"; }
         return m;
     }
 

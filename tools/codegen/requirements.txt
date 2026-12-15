@@ -1,1 +1,2 @@
-PyYAML>=6.0
+# 版本鎖死（50 年壽命審查）：升級要改這裡並重跑 gen_registers.py --check。
+PyYAML==6.0.3

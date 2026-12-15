@@ -9,6 +9,9 @@ namespace Ald.Core;
 /// </summary>
 public sealed record ProcessRecipe
 {
+    /// <summary>檔案格式版本（見 DataFormat）。讀舊檔時 RecipeFile 會升級並填目前版本。</summary>
+    [JsonPropertyOrder(-10)]
+    public int SchemaVersion { get; init; } = DataFormat.Recipe;
     public string Name { get; init; } = "";
     /// <summary>說明（膜種、用途等），選填。</summary>
     public string Description { get; init; } = "";

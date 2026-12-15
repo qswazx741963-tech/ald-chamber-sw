@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 2,
   "_comment": "範例製程配方（ProcessRecipe）。ALD 閥對應管路待確認（V1=前驅物 A？V2=Purge？V3=前驅物 B？）。heaterSpDegC / mfc 為 0 的通道不用。",
   "name": "Example Al2O3",
   "pumpDown": true,

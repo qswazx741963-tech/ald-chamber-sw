@@ -4,7 +4,7 @@
 
 ## 一、作業系統
 
-- Debian 12（bookworm）64-bit，安裝 PREEMPT_RT 核心：`apt install linux-image-rt-amd64`，重開機選 `-rt` 核心。
+- Debian 13（trixie）64-bit（一般支援到 2030-06-30，Freexian 付費延伸到 2035-06-30），安裝 PREEMPT_RT 核心：`apt install linux-image-rt-amd64`，重開機選 `-rt` 核心。
 - 中文字型（人機畫面需要）：`apt install fonts-noto-cjk`。
 - 開機參數（`/etc/default/grub` 的 `GRUB_CMDLINE_LINUX`）：保留一顆 CPU 給 EtherCAT 即時執行緒
   `isolcpus=3 nohz_full=3 rcu_nocbs=3`（ARK-1222 核心數確認後調整）。
@@ -12,7 +12,16 @@
 
 ## 二、IgH EtherLAB 主站
 
-1. 下載原始碼：`https://gitlab.com/etherlab.org/ethercat`（stable-1.6 分支），GPLv2 / LGPL。
+1. 下載原始碼：`https://gitlab.com/etherlab.org/ethercat`，GPLv2 / LGPL。
+   **版本要鎖死**：用固定的 release tag（不要直接用 stable-1.6 分支最新），原始碼 tar 檔放進出貨封存包。
+   ⚠ IgH 1.6.0 公告的原生網卡驅動只支援到 kernel 6.1，Debian 13 是 6.12：實機到貨先確認 igb 原生驅動能編、能跑；
+   不行就用 `--enable-generic`（延遲較差，需實測 1 ms 週期）或核心退回 6.1 系列。驗證通過後把「核心版本 + IgH tag」記在下表。
+
+   | 項目 | 已驗證版本 | 驗證日期 |
+   | --- | --- | --- |
+   | Linux 核心（-rt） | 待實機驗證 | |
+   | IgH EtherLAB tag | 待實機驗證 | |
+   | 網卡驅動 | igb（I210）/ generic | |
 2. 依網卡選驅動：
    | 網卡 | 驅動 | 即時性 |
    | --- | --- | --- |
@@ -25,7 +34,7 @@
 
 ## 三、安裝包（ald-ecat + 人機）
 
-在開發機（Linux，裝好 .NET 8 SDK；正式版另需 IgH）產生安裝包：
+在開發機（Linux，裝好 .NET 10 SDK，版本見 global.json；或直接用 tools/build-env 的建置容器；正式版另需 IgH）產生安裝包：
 
 ```
 deploy/build-package.sh                      # 只有模擬（展示 / 教育訓練用）

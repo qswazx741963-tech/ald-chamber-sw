@@ -33,7 +33,7 @@ public sealed class HeaterPreset
 
     public HeaterPresetChannel this[int ch] { get { lock (_lock) return _ch?[ch] ?? new(false, 0, 0); } }
 
-    private sealed record FileData(HeaterPresetChannel[] Channels, DateTime Updated, string Note);
+    private sealed record FileData(HeaterPresetChannel[] Channels, DateTime Updated, string Note, int SchemaVersion = DataFormat.HeaterPreset);
     private static readonly JsonSerializerOptions Opt = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
     /// <summary>讀檔；沒有檔案或讀不懂 = 未設定（Note 說明讀取失敗）。</summary>
@@ -42,10 +42,11 @@ public sealed class HeaterPreset
         var p = new HeaterPreset(path);
         try
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<FileData>(File.ReadAllText(path), Opt) is { } d && d.Channels?.Length == Channels)
+            if (File.Exists(path) && File.ReadAllText(path) is var json && DataFormat.Check(json, DataFormat.HeaterPreset, "加熱常駐設定檔") > 0
+                && JsonSerializer.Deserialize<FileData>(json, Opt) is { } d && d.Channels?.Length == Channels)
                 (p._ch, p.Updated, p.Note) = (d.Channels, d.Updated, d.Note);
         }
-        catch (Exception e) when (e is JsonException or IOException) { p.Note = "加熱常駐設定檔讀取失敗"; }
+        catch (Exception e) when (e is JsonException or IOException or FormatException) { p.Note = "加熱常駐設定檔讀取失敗"; }
         return p;
     }
 

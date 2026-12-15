@@ -36,6 +36,8 @@ public sealed record MachineConfig
 
     public static MachineConfig Parse(string json)
     {
+        try { DataFormat.Check(json, DataFormat.MachineConfig, "machine.json"); }
+        catch (FormatException e) { throw new InvalidDataException(e.Message, e); }
         var cfg = JsonSerializer.Deserialize<MachineConfig>(json, Options) ?? throw new InvalidDataException("machine.json 是空的");
         var errors = cfg.Validate().ToList();
         if (errors.Count > 0) throw new InvalidDataException("machine.json 有錯誤：\n  " + string.Join("\n  ", errors));
