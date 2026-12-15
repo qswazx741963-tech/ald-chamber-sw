@@ -134,6 +134,26 @@
 
 截圖都在 project-files 的 ald-ipc/ui-review/。
 
+### 3.1 新分頁結構（2026-12-15 祐德同意，示意圖確認後改程式）
+
+常用的三頁改成畫面上方的分頁，像瀏覽器分頁一樣點一下就切換；少用的頁面才放進右上角下拉選單。以後加腔體就多開一個分頁。
+
+| 位置 | 頁面 | 內容 |
+| --- | --- | --- |
+| 上方分頁 1 | 主頁面 | 整機狀態（側視管路圖）、控制模式與 Go Online/Offline、Sequence、傳片（送片 / 取片 / 晶圓位置）、Reset、Chamber 摘要 |
+| 上方分頁 2 | Loadlock | Loadlock 數值與單步操作：壓力、晶圓、SV、手臂、上蓋、LL 粗抽 / 洩壓閥、LL 抽氣 / 洩壓、開關 SV |
+| 上方分頁 3 | PM Chamber | PM 所有手動操作：真空閥 / 泵、ALD 閥、MFC、16 組加熱、Heater module、Wafer lift、壓力計、RF |
+| 下拉選單 | 警報、Recipe、批次、履歷、趨勢、保養、使用者、登入 / 登出 | 少用的頁面 |
+
+| 規則 | 說明 |
+| --- | --- |
+| 分頁燈號 | 每個分頁名稱左邊一顆小燈：綠 正常、黃 警告、紅 異常、灰 離線。主頁面看整機；Loadlock 看 SLK 通訊與 LL 警報；PM Chamber 看製程 / 加熱 / 真空 / 馬達板 |
+| 安全停止 | 固定在畫面右上角，任何分頁都在 |
+| ONLINE 時 | Loadlock 與 PM Chamber 分頁照樣可以看，操作按鈕全部鎖住，分頁上方顯示鎖住原因 |
+| 舊頁面去向 | 「手動操作」拆到 Loadlock 與 PM Chamber；「加熱」併入 PM Chamber；「傳片」併入主頁面；總覽點圖示的小視窗保留 |
+
+第 4 章各頁的欄位與權限照舊，只是換到上表的新位置。
+
 ## 4. 各頁規格
 
 每頁分成「顯示內容」與「操作」兩張表。操作表的「鎖住條件」是除了權限表（2.2）以外，還會讓按鈕變灰的情況。
@@ -155,7 +175,7 @@
 | 區域 | 顯示內容 |
 | --- | --- |
 | 中間 | Loadlock ─ Slit Valve ─ ALD Chamber 並排；晶圓圓圈（有片藍寫 ID、製程中綠、無片白虛線、不明橘）；傳片時顯示「傳片中」 |
-| 上方 | ALD 閥組 AV1\~AVn（n = config process.aldValveCount，可設 1~7，程式預設 7，本機設 6；沒裝的閥不顯示）、ALD VALVE PURGE 閥、RF 方塊 |
+| 上方 | ALD 閥組 AV1\~AVn（n = config process.aldValveCount，可設 1\~7，程式預設 7，本機設 6；沒裝的閥不顯示）、ALD VALVE PURGE 閥、RF 方塊 |
 | 右上 | MFC 8 路表：上游閥、名稱、實際、設定、單位 |
 | 下方 | LL 粗抽、LL Vent、Chamber Vent、Chamber 粗抽（Vent 共用 VENT N2，粗抽與 Turbo 前級共用同一台 Dry pump） |
 | 右側 | Turbo Iso Valve、Turbo（ON/OFF、轉速，規格未到先顯示 ----）、前級閥、Dry pump |
