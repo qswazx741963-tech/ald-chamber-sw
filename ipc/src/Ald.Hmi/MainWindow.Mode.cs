@@ -66,6 +66,29 @@ public partial class MainWindow
             check: _ => new(), run: (_, _) => Ll(LoadlockCommand.Vent)));
         C<Button>("BtnSeq").Flyout = menu;
 
+        // 製程模式（PEALD / O3）：拆換硬體後由工程師在 OFFLINE 切換，走同一個確認視窗
+        var pm = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        foreach (var target in ProcessModes.All)
+        {
+            var mi = new MenuItem { Header = $"切到 {ProcessModes.Text(target)} 模式", FontSize = 15, MinWidth = 200 };
+            mi.Click += (_, _) => OpenSeq($"切換製程模式 → {ProcessModes.Text(target)}",
+                $"目前 {ProcessModes.Text(_m!.ProcessMode.State.Mode)} 模式，PM 上偵測到{ProcessModes.Text(_m.Snapshot.Kit)}。\n" +
+                $"請確認 {ProcessModes.Text(target)} 的硬體已經裝好（KIT_ID 插頭也換上）。切換後只能跑製程類型為 {ProcessModes.Text(target)} 的配方" +
+                (target == ProcessMode.O3 ? "，RF 會被互鎖擋住。" : "，O3 配方不能跑。"),
+                check: _ => ProcessModes.SwitchProblems(_role, _mode, Busy, _m.Snapshot, _m.ProcessMode.State.Mode, target),
+                run: (_, _) =>
+                {
+                    var from = ProcessModes.Text(_m.ProcessMode.State.Mode);
+                    try { _m.ProcessMode.Set(target, _user ?? ""); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status = $"製程模式存檔失敗：{e.Message}"; return; }
+                    _status = $"製程模式 {from} → {ProcessModes.Text(target)}";
+                    _alarmLog?.Add(OpSource, "Info", _status, evt: "OPERATOR");
+                },
+                needRunPermission: false);
+            pm.Items.Add(mi);
+        }
+        C<Button>("BtnProcMode").Flyout = pm;
+
         C<Button>("BtnSeqCancel").Click += (_, _) => C<Border>("PnlSeq").IsVisible = false;
         C<Button>("BtnSeqOk").Click += (_, _) =>
         {
@@ -81,7 +104,7 @@ public partial class MainWindow
 
     /// <param name="check">開始前檢查（參數 = 選的配方，沒選配方欄位時是 null）</param>
     private void OpenSeq(string title, string desc, Func<ProcessRecipe?, List<string>> check, Action<ProcessRecipe?, string> run,
-                         bool recipe = false, bool wafer = false)
+                         bool recipe = false, bool wafer = false, bool needRunPermission = true)
     {
         if (_m is null || _wafers is null) return;
         C<TextBlock>("TxtSeqTitle").Text = title;
@@ -109,7 +132,7 @@ public partial class MainWindow
         _seqCheck = () =>
         {
             var e = new List<string>();
-            if (!Can(Permission.RunRecipe)) e.Add("需要操作員以上登入");
+            if (needRunPermission && !Can(Permission.RunRecipe)) e.Add("需要操作員以上登入");
             if (Busy) e.Add("已有流程在執行");
             var r = Load();
             e.AddRange(check(r));
@@ -173,6 +196,29 @@ public partial class MainWindow
         btn.Foreground = on ? Brushes.Black : Brushes.White;
         btn.IsEnabled = _m is not null && !Busy && Can(on ? Permission.GoOffline : Permission.GoOnline);
         C<Button>("BtnSeq").IsEnabled = _m is not null && !Busy && Can(Permission.RunRecipe);
+        RenderProcessMode();
         C<Button>("BtnAbort").IsEnabled = Busy;
+    }
+
+    private static readonly IBrush ProcPeald = new SolidColorBrush(Color.Parse("#6A3FA0"));
+    private static readonly IBrush ProcO3 = new SolidColorBrush(Color.Parse("#00838F"));
+
+    /// <summary>頂部列與控制模式卡上的製程模式；模式未設定或跟 KIT_ID 不符時標紅。</summary>
+    private void RenderProcessMode()
+    {
+        if (_m is null) return;
+        var st = _m.ProcessMode.State;
+        var s = _m.Snapshot;
+        bool kitBad = _m.Config.Process.RequireKitId && s.Connected && st.Mode is { } m && s.Kit != ProcessModes.KitFor(m);
+        var bd = C<Border>("BdProcTop");
+        bd.Background = st.Mode is null || kitBad ? HAlarm : st.Mode == ProcessMode.O3 ? ProcO3 : ProcPeald;
+        C<TextBlock>("TxtProcTop").Text = (kitBad ? "⚠ " : "") + ProcessModes.Text(st.Mode);
+        var txt = C<TextBlock>("TxtProcMode");
+        txt.Text = $"製程模式：{ProcessModes.Text(st.Mode)}" +
+                   (st.ChangedAtUtc is { } t ? $"（{st.ChangedBy} {t.ToLocalTime():MM/dd HH:mm} 切換）" : "") +
+                   (_m.Config.Process.RequireKitId ? $"\nPM 模組：{ProcessModes.Text(s.Kit)}" : "\nPM 模組：未比對（KIT_ID 尚未接線）") +
+                   (st.Note.Length > 0 && st.Mode is null ? $"\n{st.Note}" : "");
+        txt.Foreground = st.Mode is null || kitBad ? HAlarm : new SolidColorBrush(Color.Parse("#5A6B7D"));
+        C<Button>("BtnProcMode").IsEnabled = !Busy && Can(Permission.SwitchProcessMode);
     }
 }

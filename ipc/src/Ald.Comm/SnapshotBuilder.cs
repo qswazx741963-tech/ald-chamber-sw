@@ -107,6 +107,7 @@ public static class SnapshotBuilder
         {
             Rf1PowerCableOk = di.HasFlag(ProcessBoard.Input.DiBits.Rf1PowerCableOk),
             Rf1MatchCableOk = di.HasFlag(ProcessBoard.Input.DiBits.Rf1MatchCableOk),
+            Kit = ProcessModes.KitFromBits(di.HasFlag(ProcessBoard.Input.DiBits.KitId0), di.HasFlag(ProcessBoard.Input.DiBits.KitId1)),
             AldRunning = running,
             AldValves = (ushort)(fb & 0x7F),
             MfcUpstreamValves = (ushort)(fb >> 7),

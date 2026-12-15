@@ -43,6 +43,9 @@
                         <Border x:Name="BdModeTop" CornerRadius="3" Padding="8,3" VerticalAlignment="Center">
                             <TextBlock x:Name="TxtModeTop" FontWeight="Bold" Foreground="White" FontSize="14" />
                         </Border>
+                        <Border x:Name="BdProcTop" CornerRadius="3" Padding="8,3" VerticalAlignment="Center" ToolTip.Tip="製程模式（PEALD / O3）">
+                            <TextBlock x:Name="TxtProcTop" FontWeight="Bold" Foreground="White" FontSize="14" />
+                        </Border>
                         <StackPanel VerticalAlignment="Center" MinWidth="240">
                             <TextBlock x:Name="TxtState" Foreground="White" FontWeight="Bold" FontSize="17" Text="狀態：-" />
                             <TextBlock x:Name="TxtUser" Foreground="#AFC0D0" FontSize="12" Text="未登入（檢視）" />
@@ -105,6 +108,10 @@
                                     <Grid ColumnDefinitions="*,*" Margin="8,6,8,8">
                                         <Button Grid.Column="0" x:Name="BtnOnline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,4,0" FontWeight="Bold" />
                                         <Button Grid.Column="1" x:Name="BtnSeq" Content="Sequence ▾" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="4,0,0,0" Background="#1565C0" Foreground="White" FontWeight="Bold" />
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="8,0,8,8">
+                                        <TextBlock Grid.Column="0" x:Name="TxtProcMode" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                        <Button Grid.Column="1" x:Name="BtnProcMode" Content="切換製程模式 ▾" Margin="6,0,0,0" ToolTip.Tip="PEALD / O3（工程師、OFFLINE）" />
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -325,6 +332,8 @@
                                             <TextBox x:Name="TxtRName" />
                                             <TextBlock Text="說明（選填）" />
                                             <TextBox x:Name="TxtRDesc" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" />
+                                            <TextBlock Text="製程類型（要跟機台目前的製程模式相同才能跑）" />
+                                            <ComboBox x:Name="CmbRType" Width="160" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>

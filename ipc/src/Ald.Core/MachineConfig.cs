@@ -78,6 +78,7 @@ public sealed record MachineConfig
         SvBelowTorr = Interlock.SvBelowTorr,
         SvMaxDiffTorr = Interlock.SvMaxDiffMtorr / 1000.0,
         LoadlockZEnabled = Interlock.LoadlockZEnabled,
+        ProcessMode = Process.DefaultMode,
     };
 }
 
@@ -221,6 +222,12 @@ public sealed record ProcessHwConfig
     public bool RfReady { get; init; }
     /// <summary>O3 產生器控制已接上。硬體確認前為 false。</summary>
     public bool O3Ready { get; init; }
+    /// <summary>第一次開機（沒有 ModePath 檔）用的製程模式；null = 不給預設，要工程師先選。之後以人機切換存的檔為準。</summary>
+    public ProcessMode? DefaultMode { get; init; } = ProcessMode.Peald;
+    /// <summary>目前製程模式存檔位置（人機切換時寫入）。</summary>
+    public string ModePath { get; init; } = "data/process-mode.json";
+    /// <summary>跑配方前比對製程板 KIT_ID 與模式設定。KIT_ID 編碼插頭接好前可暫設 false（只比對模式與配方）。</summary>
+    public bool RequireKitId { get; init; } = true;
 
     public string ValveLabel(int v) => ValveNames.Label(AldValveNames, v);
 }

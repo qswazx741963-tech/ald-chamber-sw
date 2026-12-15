@@ -44,6 +44,8 @@ public sealed record MachineSnapshot
     // 槽 1 製程板
     public bool Rf1PowerCableOk { get; init; }
     public bool Rf1MatchCableOk { get; init; }
+    /// <summary>PM 上裝的製程模組（DI KIT_ID0/1，見 ProcessModes.KitFromBits）。</summary>
+    public ProcessKit Kit { get; init; }
     public bool AldRunning { get; init; }
     public bool RfOn { get; init; }
     public ushort AldValves { get; init; }                     // ALD_V1~7 實際輸出（bit0 = V1）

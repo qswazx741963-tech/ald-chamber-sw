@@ -2,7 +2,7 @@
 #pragma once
 #include "registers_common.h"
 
-/* process: 製程控制（ALD 閥 ×7、MFC 上游閥 ×8、MFC / 壓力控制器 ×8、腔體壓力計、RF 線檢知） */
+/* process: 製程控制（ALD 閥 ×7、MFC 上游閥 ×8、MFC / 壓力控制器 ×8、腔體壓力計、RF 線檢知、製程模組 KIT_ID） */
 #define PROC_DEFAULT_SLOT 1u
 #define PROC_BOARD_TYPE   1u
 
@@ -11,6 +11,8 @@
 #define PROC_IR_DI                                   10u  /* u16 */
 #define PROC_IR_DI_BIT_RF1_POWER_CABLE_OK            0u
 #define PROC_IR_DI_BIT_RF1_MATCH_CABLE_OK            1u
+#define PROC_IR_DI_BIT_KIT_ID0                       2u
+#define PROC_IR_DI_BIT_KIT_ID1                       3u
 #define PROC_IR_DO_FB                                20u  /* u16 */
 #define PROC_IR_DO_FB_BIT_ALD_V1                     0u
 #define PROC_IR_DO_FB_BIT_ALD_V2                     1u

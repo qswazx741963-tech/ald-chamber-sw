@@ -32,6 +32,9 @@ internal sealed class FakeMachine : IMachine
     // 漏率測試用：PM 隔離（GV / 粗抽 / vent 都關）時壓力每秒上升多少 Torr
     public double LeakTorrPerS;
     private DateTime _lastRead = DateTime.Now;
+    /// <summary>製程模式檢查（null = 不檢查）。</summary>
+    public Func<ProcessRecipe, IReadOnlyList<string>>? ModeCheck;
+    public IReadOnlyList<string> ProcessModeProblems(ProcessRecipe r) => ModeCheck?.Invoke(r) ?? [];
 
     public MachineSnapshot Snapshot
     {

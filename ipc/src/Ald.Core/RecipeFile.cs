@@ -25,6 +25,7 @@ public static class RecipeFile
     /// <summary>
     /// 讀配方並升級到目前格式（DataFormat.Recipe）。比程式新的格式拒讀。
     /// 升級步驟：第 1 版 → 第 2 版：單一 "ald" 轉成一段 "segments"。
+    /// 第 2 版 → 第 3 版：補 "processType"（有用 O3 → O3，其他 → PEALD）。
     /// </summary>
     public static ProcessRecipe Parse(string json)
     {
@@ -35,6 +36,7 @@ public static class RecipeFile
             if (string.IsNullOrWhiteSpace(a.Name)) a.Name = r.Name;
             r = r with { Segments = [a], Ald = null };
         }
+        if (r.ProcessType is null) r = r with { ProcessType = ProcessModes.Infer(r) };
         return r with { SchemaVersion = DataFormat.Recipe };
     }
 
@@ -122,7 +124,7 @@ public static class RecipeText
         var sb = new System.Text.StringBuilder();
         var heat = r.HeaterSpDegC.Select((t, ch) => (t, ch)).Where(v => v.t > 0).Select(v => $"#{v.ch + 1} {v.t:0} °C");
         var gas = r.Mfc.Select((v, ch) => (v, ch)).Where(v => v.v > 0).Select(v => $"MFC{v.ch + 1} {v.v:0.#}");
-        sb.AppendLine($"配方 {r.Name}{(r.Revision > 0 ? $"（版次 {r.Revision}）" : "")}");
+        sb.AppendLine($"配方 {r.Name}{(r.Revision > 0 ? $"（版次 {r.Revision}）" : "")}　製程類型 {ProcessModes.Text(r.ProcessType ?? ProcessModes.Infer(r))}");
         sb.AppendLine($"抽真空 {(r.PumpDown ? "是" : "否")}  結束回填 {(r.VentAfter ? "是" : "否")}");
         sb.AppendLine($"溫度 {(heat.Any() ? string.Join("、", heat) : "不檢查")}");
         sb.AppendLine($"起始氣體 {(gas.Any() ? string.Join("、", gas) : "無")}");
