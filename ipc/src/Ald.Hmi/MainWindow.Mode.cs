@@ -75,7 +75,7 @@ public partial class MainWindow
                 $"目前 {ProcessModes.Text(_m!.ProcessMode.State.Mode)} 模式，PM 上偵測到{ProcessModes.Text(_m.Snapshot.Kit)}。\n" +
                 $"請確認 {ProcessModes.Text(target)} 的硬體已經裝好（KIT_ID 插頭也換上）。切換後只能跑製程類型為 {ProcessModes.Text(target)} 的配方" +
                 (target == ProcessMode.O3 ? "，RF 會被互鎖擋住。" : "，O3 配方不能跑。"),
-                check: _ => ProcessModes.SwitchProblems(_role, _mode, Busy, _m.Snapshot, _m.ProcessMode.State.Mode, target),
+                check: _ => ProcessModes.SwitchProblems(_role, _mode, Busy, _m.Snapshot, _m.ProcessMode.State.Mode, target, _m.Config.Process.RfReady),
                 run: (_, _) =>
                 {
                     var from = ProcessModes.Text(_m.ProcessMode.State.Mode);

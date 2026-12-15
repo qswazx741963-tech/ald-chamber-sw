@@ -33,12 +33,13 @@ KIT_ID 編碼插頭接好前，`machine.json` 的 `process.requireKitId` 設 `fa
 | 項目 | 規則 |
 | --- | --- |
 | 誰能切 | 工程師以上（`Permission.SwitchProcessMode`） |
-| 何時能切 | OFFLINE、沒有流程在跑、ALD 沒在跑、RF 沒開 |
+| 何時能切 | OFFLINE、沒有流程在跑、ALD 沒在跑、RF 沒開（`process.rfReady` = true 後，讀不到 RF 實際狀態就不准切） |
 | 紀錄 | 事件記錄「製程模式 A → B」 |
 | 第一次開機 | 沒有模式檔 → 用 `process.defaultMode`（每台機台各自設定） |
 | 模式檔壞掉 / 版本太新 | 模式 = 未設定，不猜、不覆蓋，要工程師重新選才能跑配方 |
 | RF 互鎖 | RF on 只能在 PEALD 模式（IPC 預檢 `Interlocks`） |
 | 配方檢查 | PEALD 配方不能設 O3 %；O3 配方不能有 RF 步驟。配方頁依類型隱藏另一種的欄位 |
+| 輔助流程 | 沒有 ALD 段的配方（PM 抽真空 / 回填、漏率測試抽氣）任何模式都能跑 |
 | 舊配方 | 讀檔時有 O3 → `O3`，其他 → `Peald`（配方格式第 3 版） |
 
 程式：`ipc/src/Ald.Core/ProcessMode.cs`（`ProcessModes.RunProblems` 是三方檢查的唯一實作，人機與流程引擎都呼叫它）。

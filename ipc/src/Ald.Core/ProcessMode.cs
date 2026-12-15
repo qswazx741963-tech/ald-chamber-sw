@@ -54,8 +54,9 @@ public static class ProcessModes
     public static ProcessMode Infer(ProcessRecipe r) => r.AldSegments.Any(g => g.O3SetPct > 0) ? ProcessMode.O3 : ProcessMode.Peald;
 
     /// <summary>切換模式前的檢查；回傳不能切的原因（空 = 可以）。</summary>
+    /// <param name="rfControlled">RF 已由本系統控制（config process.rfReady）。這時要讀得到 RF 實際狀態才能確認 RF 已關，讀不到就不准切（fail closed）。</param>
     public static List<string> SwitchProblems(UserRole role, ControlMode control, bool busy, MachineSnapshot s,
-                                              ProcessMode? current, ProcessMode target)
+                                              ProcessMode? current, ProcessMode target, bool rfControlled = false)
     {
         var e = new List<string>();
         if (!Access.Can(role, Permission.SwitchProcessMode)) e.Add($"需要{Access.Text(Access.Required(Permission.SwitchProcessMode))}以上登入");
@@ -63,6 +64,7 @@ public static class ProcessModes
         if (busy) e.Add("有流程正在執行");
         if (s.AldRunning) e.Add("ALD 執行中");
         if (s.RfOn) e.Add("RF 還開著");
+        else if (rfControlled && !s.RfStatusKnown) e.Add("讀不到 RF 實際狀態，無法確認 RF 已關（RF 狀態回報接上前不能切換）");
         if (current == target) e.Add($"目前已經是 {Text(target)} 模式");
         return e;
     }
@@ -70,10 +72,12 @@ public static class ProcessModes
     /// <summary>
     /// 跑配方前三方一致檢查（模式設定、硬體 KIT_ID、配方 processType），加上 RF / O3 控制是否已接上。
     /// 回傳不能跑的原因（空 = 可以）。流程引擎開始前、人機按執行前都會呼叫。
+    /// 沒有 ALD 段的配方（PM 抽真空 / 回填、漏率測試抽氣、AutoRun 的前後輔助流程）不碰 RF / O3，任何模式都能跑。
     /// </summary>
     public static List<string> RunProblems(ProcessModeState state, ProcessRecipe r, MachineSnapshot s, ProcessHwConfig hw)
     {
         var e = new List<string>();
+        if (r.AldSegments.Count == 0) return e;
         if (state.Mode is not { } mode)
         {
             e.Add("製程模式未設定（請工程師在 OFFLINE 選 PEALD / O3）" + (state.Note.Length > 0 ? $"：{state.Note}" : ""));

@@ -101,6 +101,26 @@ public class ProcessModeTests
     }
 
     [Fact]
+    public void Switch_FailsClosed_WhenRfControlledButStatusUnknown()
+    {
+        var s = new MachineSnapshot();
+        Assert.Contains(ProcessModes.SwitchProblems(UserRole.Engineer, ControlMode.Offline, false, s, ProcessMode.Peald, ProcessMode.O3, rfControlled: true),
+            x => x.Contains("讀不到 RF"));
+        Assert.Empty(ProcessModes.SwitchProblems(UserRole.Engineer, ControlMode.Offline, false, s with { RfStatusKnown = true },
+            ProcessMode.Peald, ProcessMode.O3, rfControlled: true));
+    }
+
+    [Fact]
+    public void HelperSequences_WithoutAld_RunInAnyMode()
+    {
+        foreach (var r in new[] { new ProcessRecipe { Name = "抽真空" }, new ProcessRecipe { Name = "回填", PumpDown = false, VentAfter = true } })
+        {
+            Assert.Empty(ProcessModes.RunProblems(State(ProcessMode.O3), r, Snap(ProcessKit.O3), Hw));
+            Assert.Empty(ProcessModes.RunProblems(State(null), r, Snap(ProcessKit.None), Hw));
+        }
+    }
+
+    [Fact]
     public void RfOn_DeniedOutsidePealdMode()
     {
         var s = new MachineSnapshot
