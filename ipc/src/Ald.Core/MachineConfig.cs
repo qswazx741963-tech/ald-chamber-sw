@@ -377,6 +377,8 @@ public sealed record HmiConfig
     /// 當天服務碼 = HMAC-SHA256(金鑰, 序號|日期) 取 8 位數字，見 Ald.Core.ServiceCode。
     /// </summary>
     public string ServiceKey { get; init; } = "";
+    /// <summary>Chuck 超過這個溫度時 Vent / 中止算危險動作（確認視窗要勾「我已確認」）。</summary>
+    public double VentHotDegC { get; init; } = 80;
 }
 
 public sealed record DataLogConfig

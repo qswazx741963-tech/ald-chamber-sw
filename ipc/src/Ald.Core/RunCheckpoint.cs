@@ -43,7 +43,7 @@ public sealed record RunCheckpoint
         StepName = r.Steps.Count > 0 ? r.Steps[0].Name : "", StepKind = r.Steps.Count > 0 ? r.Steps[0].Kind : StepKind.PumpDown,
     };
 
-    public RunCheckpoint At(SequencePosition p) => this with
+    public RunCheckpoint At(RunPosition p) => this with
     {
         Step = p.Step, StepName = p.StepName, StepKind = p.Kind, AldCyclesDone = p.AldCyclesDone, AldCycles = p.AldCycles,
     };

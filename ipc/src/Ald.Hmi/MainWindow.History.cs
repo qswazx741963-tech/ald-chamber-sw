@@ -18,14 +18,20 @@ public partial class MainWindow
         { ("全部結果", null), ("完成 Done", "Done"), ("失敗 Failed", "Failed"), ("中止 Aborted", "Aborted"), ("中斷 Interrupted", RunLog.Interrupted), ("執行中", RunLog.Running) };
 
 
+    private string? _runWafer;
+
     private long? RunStart(string kind, string waferId, ProcessRecipe r, string batch = "")
     {
+        _runWafer = waferId;
+        SetWaferStage(waferId, WaferStage.Processing);
         try { var id = _runs?.Start(kind, waferId, r, _user ?? "", batch); _histDirty = true; return id; }
         catch (Exception e) { _alarmLog?.Add("履歷", "Warning", $"履歷寫入失敗：{e.Message}", evt: "EVENT"); return null; }
     }
 
     private void RunEnd(long? id, SequencerState state, string message)
     {
+        if (_runWafer is { } w) SetWaferStage(w, state == SequencerState.Done ? WaferStage.Done : WaferStage.Aborted);
+        _runWafer = null;
         if (id is not { } i || _runs is null) return;
         try { _runs.End(i, state.ToString(), state == SequencerState.Done ? "" : message); _histDirty = true; }
         catch (Exception e) { _alarmLog?.Add("履歷", "Warning", $"履歷寫入失敗：{e.Message}", evt: "EVENT"); }

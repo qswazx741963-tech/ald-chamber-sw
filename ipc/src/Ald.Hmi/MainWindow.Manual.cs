@@ -25,8 +25,20 @@ public partial class MainWindow
     private readonly CheckBox[] _aldChk = new CheckBox[7];
     private CheckBox? _purgeChk;
 
-    /// <summary>同步命令：成功寫狀態列 + 操作記錄；被拒（超上限、互鎖）顯示原因。</summary>
-    private void Cmd(string what, Action act)
+    /// <summary>先跳確認視窗，按「確定」才送出（規格書第 5 章）。</summary>
+    /// <param name="detail">確認視窗內文（目前值 → 新值、會影響什麼）；null = 一般說明</param>
+    private async void Cmd(string what, Action act, bool danger = false, string? detail = null)
+    {
+        if (!await Confirm(what, detail ?? "按「確定」送出命令；主控板與執行板的互鎖仍然有效，不准的動作會被擋下。", danger))
+        {
+            _status = $"{what}：已取消";
+            return;
+        }
+        CmdNow(what, act);
+    }
+
+    /// <summary>同步命令（已確認過）：成功寫狀態列 + 操作記錄；被拒（超上限、互鎖）顯示原因。</summary>
+    private void CmdNow(string what, Action act)
     {
         try { act(); _status = $"{what}：已送出"; _alarmLog?.Add(OpSource, "Info", what, evt: "OPERATOR"); }
         catch (Exception e) { _status = $"{what}：被拒（{e.Message}）"; _alarmLog?.Add(OpSource, "Warning", _status, evt: "OPERATOR"); }
@@ -43,8 +55,13 @@ public partial class MainWindow
             {
                 if (_m is null) return;
                 bool on = cb.IsChecked == true;
-                var cmd = on ? _m.VacuumCommand | bit : _m.VacuumCommand & ~bit;
-                Cmd($"{text} {(on ? "開" : "關")}", () => _m.SetVacuum(cmd));
+                bool danger = on && bit == VacuumOutputs.ChamberVent && PmDangerous(out var why);
+                Cmd($"{text} {(on ? "開" : "關")}", () =>
+                {
+                    var now = _m.VacuumCommand;   // 確認視窗開著時別的命令可能改過，以按確定當下為準
+                    _m.SetVacuum(on ? now | bit : now & ~bit);
+                }, danger, $"{text}：目前{(_m.VacuumCommand.HasFlag(bit) ? "開" : "關")} → {(on ? "開" : "關")}" +
+                   (bit == VacuumOutputs.ChamberVent && on ? "\nPM 會回到大氣。" + (danger ? $"\n注意：{PmDangerousText()}" : "") : ""));
             };
             _vacChk[i] = cb;
             vac.Children.Add(cb);
@@ -80,7 +97,6 @@ public partial class MainWindow
         if (_m is null) return;
         var cfg = _m.Config;
 
-        C<Button>("BtnGoHeat").Click += (_, _) => C<TabControl>("Tabs").SelectedItem = Tab("加熱");
 
         // MFC
         var cmbM = C<ComboBox>("CmbMfc");

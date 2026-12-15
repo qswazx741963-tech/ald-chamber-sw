@@ -31,51 +31,98 @@
             <Setter Property="MaxWidth" Value="1000"/>
             <Setter Property="MaxHeight" Value="760"/>
         </Style>
+        <Style Selector="Border.chamberBar">
+            <Setter Property="Background" Value="#20303F" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="8,5" />
+        </Style>
+        <Style Selector="Border.chamberBar TextBlock">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border.chip">
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.sumRow">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="BorderBrush" Value="#D5DDE6" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="CornerRadius" Value="0" />
+        </Style>
+        <Style Selector="Button.tab">
+            <Setter Property="Background" Value="#AEB9C5" />
+            <Setter Property="Padding" Value="16,6" />
+            <Setter Property="CornerRadius" Value="5,5,0,0" />
+            <Setter Property="FontSize" Value="15" />
+        </Style>
+        <Style Selector="Button.tab.on">
+            <Setter Property="Background" Value="#E4EAF1" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
     </Window.Styles>
-    <!-- 底層版主畫面：狀態一覽 + 基本操作。完整的手動操作頁、Recipe 編輯、趨勢圖、權限之後再加。 -->
+    <!-- 2026-12-15 改版（規格書 3.1）：上方分頁 主頁面 / Loadlock / PM Chamber / 警報；少用的頁面在右上角分組選單 -->
     <Grid>
     <DockPanel>
-        <!-- 頂部：執行狀態 / 燈塔 + 消音 / 連線燈號（可點開狀態視窗） / Reset / 安全停止 / 選單；第二列：最近兩筆訊息 -->
+        <!-- 頂部：模式 / 製程模式 / 執行狀態 + 使用者鈕 / 燈塔 + 消音 / 模組燈號 / Reset / 安全停止 / 選單；第二列：最近兩筆訊息（有未確認警報時變色） -->
         <Border DockPanel.Dock="Top" Background="#20303F">
             <StackPanel>
                 <DockPanel Margin="10,6,10,4">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button x:Name="BtnReset" Content="Reset" Background="#E0E0E0" Foreground="Black" ToolTip.Tip="解除安全狀態" />
-                        <Button x:Name="BtnSafe" Content="安全停止" Background="#B03030" Foreground="White" FontWeight="Bold" />
-                        <Button x:Name="BtnMenu" Background="#3D5A78" Foreground="White" MinWidth="130" HorizontalContentAlignment="Left" />
+                        <Button x:Name="BtnSafe" Content="安全停止" Background="#B03030" Foreground="White" FontWeight="Bold" ToolTip.Tip="立即停止（不跳確認）" />
+                        <Button x:Name="BtnMenu" Background="#3D5A78" Foreground="White" MinWidth="100" HorizontalContentAlignment="Left" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Border x:Name="BdModeTop" CornerRadius="3" Padding="8,3" VerticalAlignment="Center">
                             <TextBlock x:Name="TxtModeTop" FontWeight="Bold" Foreground="White" FontSize="14" />
                         </Border>
                         <Border x:Name="BdProcTop" CornerRadius="3" Padding="8,3" VerticalAlignment="Center" ToolTip.Tip="製程模式（PEALD / O3）">
                             <TextBlock x:Name="TxtProcTop" FontWeight="Bold" Foreground="White" FontSize="14" />
                         </Border>
-                        <StackPanel VerticalAlignment="Center" MinWidth="240">
-                            <TextBlock x:Name="TxtState" Foreground="White" FontWeight="Bold" FontSize="17" Text="狀態：-" />
-                            <TextBlock x:Name="TxtUser" Foreground="#AFC0D0" FontSize="12" Text="未登入（檢視）" />
-                        </StackPanel>
+                        <TextBlock x:Name="TxtState" Foreground="White" FontWeight="Bold" FontSize="16" Text="狀態：-" VerticalAlignment="Center" MaxWidth="210" TextTrimming="CharacterEllipsis" />
+                        <Button x:Name="BtnUser" Background="#2B3D50" Foreground="White" Padding="8,4" MaxWidth="190" VerticalAlignment="Center" ToolTip.Tip="登入 / 切換使用者 / 變更密碼 / 登出">
+                            <TextBlock x:Name="TxtUser" Text="🔑 登入" FontSize="13" TextTrimming="CharacterEllipsis" />
+                        </Button>
                         <Border Background="#2B3D50" CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
                             <StackPanel x:Name="PnlTower" Orientation="Horizontal" Spacing="5" ToolTip.Tip="燈塔實際輸出：紅 異常 / 黃 警告或待機 / 綠 執行中 / 藍 需要人員處理">
                                 <Ellipse x:Name="LmpRed" Width="18" Height="18" VerticalAlignment="Center" />
                                 <Ellipse x:Name="LmpYellow" Width="18" Height="18" VerticalAlignment="Center" />
                                 <Ellipse x:Name="LmpGreen" Width="18" Height="18" VerticalAlignment="Center" />
                                 <Ellipse x:Name="LmpBlue" Width="18" Height="18" VerticalAlignment="Center" />
-                                <Button x:Name="BtnAck" Content="🔕" FontSize="16" Padding="8,1" Margin="6,0,0,0" Background="#E0E0E0" Foreground="Black" ToolTip.Tip="確認 / 消音（任何人都能按）" />
+                                <Button x:Name="BtnAck" Content="🔕" FontSize="16" Padding="8,1" Margin="6,0,0,0" Background="#E0E0E0" Foreground="Black" ToolTip.Tip="確認 / 消音（任何人都能按，不跳確認）" />
                             </StackPanel>
                         </Border>
-                        <Button x:Name="BtnLinks" Background="#2B3D50" Padding="10,6" ToolTip.Tip="點一下看各模組狀態與警報">
-                            <StackPanel x:Name="PnlLinks" Orientation="Horizontal" Spacing="12" />
+                        <Button x:Name="BtnLinks" Background="#2B3D50" Padding="8,6" ToolTip.Tip="點一下看各模組狀態與警報">
+                            <StackPanel x:Name="PnlLinks" Orientation="Horizontal" Spacing="7" />
                         </Button>
                     </StackPanel>
                 </DockPanel>
-                <Border Background="#2B3D50" Padding="10,3">
+                <Border x:Name="BdRecent" Background="#2B3D50" Padding="10,3">
                     <DockPanel>
                         <Button x:Name="BtnLogClear" DockPanel.Dock="Right" Content="清除" FontSize="12" Padding="10,2" VerticalAlignment="Center" Background="#46607A" Foreground="White" ToolTip.Tip="只清畫面上這兩行，事件記錄不會刪" />
-                        <TextBlock x:Name="TxtRecent" Foreground="#E6ECF2" FontSize="13" FontFamily="monospace" MaxLines="2" Height="36" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Button x:Name="BtnRecent" Background="Transparent" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" ToolTip.Tip="點一下到警報分頁">
+                            <TextBlock x:Name="TxtRecent" Foreground="#E6ECF2" FontSize="13" FontFamily="monospace" MaxLines="2" Height="36" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </Button>
                     </DockPanel>
                 </Border>
             </StackPanel>
+        </Border>
+
+        <!-- 上方分頁列（像瀏覽器分頁），分頁名稱左邊小燈：綠 正常 / 黃 警告 / 紅 異常 / 灰 離線 -->
+        <Border DockPanel.Dock="Top" Background="#C9D3DE" Padding="6,4,6,0">
+            <StackPanel x:Name="PnlTabs" Orientation="Horizontal" Spacing="4" />
+        </Border>
+
+        <!-- 上次製程中斷（開機找到中斷點檔，或流程中斷）：按下進一鍵復原 -->
+        <Border DockPanel.Dock="Top" x:Name="BarResume" IsVisible="False" Padding="10,6" Background="#FFD54F">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="BtnResumeOpen" Content="一鍵復原…" Background="#1565C0" Foreground="White" FontWeight="Bold" />
+                <TextBlock x:Name="TxtResume" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="Black" FontWeight="Bold" />
+            </DockPanel>
         </Border>
 
         <!-- 加熱常駐設定跟加熱板不一致（斷電 / 主站重開）：人員確認後才恢復加熱 -->
@@ -98,9 +145,9 @@
         </Border>
 
         <TabControl x:Name="Tabs" Padding="0">
-            <TabItem Header="總覽">
-                <!-- 主頁：左 模式 / Sequence / Chamber / 加熱，右 俯視圖（真空、Loadlock、MFC 數值都畫在圖上，2026-11-25）。單步操作在手動操作頁或點圖示。 -->
-                <Grid ColumnDefinitions="270,*" Margin="6" Background="#E4EAF1">
+            <TabItem Header="主頁面">
+                <!-- 主頁：左 模式 / Sequence / 腔體摘要 / 傳片 / 加熱，右 側視管路圖。單步操作在 Loadlock、PM 分頁或點圖示 -->
+                <Grid ColumnDefinitions="280,*" Margin="6" Background="#E4EAF1">
                     <ScrollViewer Grid.Column="0">
                         <StackPanel Spacing="8">
                             <Border Classes="card">
@@ -122,11 +169,44 @@
                             </Border>
                             <Border Classes="card">
                                 <StackPanel>
-                                    <TextBlock Classes="cardHead" Text="Chamber" />
-                                    <TextBlock x:Name="TxtChamber" Classes="cardBody" TextWrapping="Wrap" />
-                                    <ProgressBar x:Name="PrgRun" Margin="8,0,8,4" Height="14" Minimum="0" Maximum="100" />
-                                    <TextBlock x:Name="TxtProgress" Margin="8,0,8,6" FontSize="12" Foreground="#5A6B7D" />
+                                    <TextBlock Classes="cardHead" Text="腔體摘要（點一列到該分頁）" />
+                                    <Button x:Name="BtnSumLl" Classes="sumRow">
+                                        <Grid ColumnDefinitions="Auto,*">
+                                            <Ellipse x:Name="LmpSumLl" Width="12" Height="12" Margin="0,4,8,0" VerticalAlignment="Top" />
+                                            <TextBlock Grid.Column="1" x:Name="TxtSumLl" FontFamily="monospace" FontSize="13" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </Button>
+                                    <Button x:Name="BtnSumPm" Classes="sumRow">
+                                        <Grid ColumnDefinitions="Auto,*">
+                                            <Ellipse x:Name="LmpSumPm" Width="12" Height="12" Margin="0,4,8,0" VerticalAlignment="Top" />
+                                            <TextBlock Grid.Column="1" x:Name="TxtSumPm" FontFamily="monospace" FontSize="13" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </Button>
+                                    <ProgressBar x:Name="PrgRun" Margin="8,4,8,4" Height="14" Minimum="0" Maximum="100" />
+                                    <TextBlock x:Name="TxtProgress" Margin="8,0,8,6" FontSize="12" Foreground="#5A6B7D" TextWrapping="Wrap" />
                                     <Button x:Name="BtnAbort" Content="中止流程" Margin="8,0,8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#B03030" Foreground="White" />
+                                </StackPanel>
+                            </Border>
+                            <Border Classes="card">
+                                <StackPanel>
+                                    <TextBlock Classes="cardHead" Text="傳片" />
+                                    <Grid ColumnDefinitions="*,Auto,*" Margin="8,8,8,4">
+                                        <Border x:Name="BoxLl" Height="54" CornerRadius="6" BorderBrush="#555" BorderThickness="2">
+                                            <TextBlock x:Name="TxtWaferLl" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" FontSize="13" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1" x:Name="TxtWaferSv" Text="⇄" VerticalAlignment="Center" Margin="6,0" FontSize="13" />
+                                        <Border Grid.Column="2" x:Name="BoxPm" Height="54" CornerRadius="6" BorderBrush="#555" BorderThickness="2">
+                                            <TextBlock x:Name="TxtWaferPm" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" FontSize="13" />
+                                        </Border>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,*,Auto" Margin="8,4,8,4">
+                                        <Button x:Name="BtnXferLoad" Content="送片 LL→PM" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,4,0" Background="#2E7D32" Foreground="White" />
+                                        <Button Grid.Column="1" x:Name="BtnXferUnload" Content="取片 PM→LL" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,4,0" Background="#2E7D32" Foreground="White" />
+                                        <Button Grid.Column="2" x:Name="BtnXferAbort" Content="中止" Background="#B03030" Foreground="White" />
+                                    </Grid>
+                                    <TextBlock x:Name="TxtXferState" Margin="8,0" FontWeight="Bold" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="TxtXferWhy" Margin="8,0,8,6" FontSize="12" Foreground="#B03030" TextWrapping="Wrap" />
+                                    <TextBlock Margin="8,0,8,8" FontSize="11" Foreground="#5A6B7D" Text="晶圓顏色：藍 未處理 / 紫 處理中 / 綠 完成 / 紅 中止 / 橘 不明" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                             <Border Classes="card">
@@ -140,138 +220,165 @@
                     <local:OverviewView Grid.Column="1" x:Name="Ov" Margin="6,0" />
                 </Grid>
             </TabItem>
-            <TabItem Header="警報">
-                <Grid RowDefinitions="Auto,*,Auto,2*" Margin="8">
-                    <TextBlock Grid.Row="0" Text="目前警報（● = 未確認；按上方「確認 / 消音」）" FontWeight="Bold" />
-                    <ListBox Grid.Row="1" x:Name="LstActive" />
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,8,0,4">
-                        <TextBlock Text="事件記錄（最新在上）" FontWeight="Bold" VerticalAlignment="Center" />
-                        <ComboBox x:Name="CmbEvtRange" Width="140" />
-                        <ComboBox x:Name="CmbEvtLevel" Width="120" />
-                        <TextBox x:Name="TxtEvtKey" Width="200" Watermark="關鍵字（來源 / 訊息）" />
-                        <Button x:Name="BtnEvtQuery" Content="查詢" />
-                        <CheckBox x:Name="ChkEvtLive" Content="自動更新" IsChecked="True" />
-                        <Button x:Name="BtnEvtCsv" Content="匯出 CSV" />
-                        <TextBlock x:Name="TxtEvtInfo" VerticalAlignment="Center" Foreground="#606060" />
-                    </StackPanel>
-                    <ListBox Grid.Row="3" x:Name="LstLog" FontFamily="monospace" />
-                </Grid>
-            </TabItem>
-            <TabItem Header="手動操作">
-                <!-- 命令一律走 MachineService；主控板 / 執行板的互鎖還是有效，被擋下會顯示原因。流程執行中整頁鎖住。 -->
+            <TabItem Header="Loadlock">
                 <DockPanel Margin="8">
-                    <TextBlock DockPanel.Dock="Top" x:Name="TxtManualLock" Foreground="#B03030" FontWeight="Bold" Margin="4,0,0,6" />
-                    <Grid x:Name="PnlManual" ColumnDefinitions="*,*,*">
-                        <!-- 真空 / ALD 閥 -->
-                        <StackPanel Grid.Column="0" Spacing="4" Margin="4">
-                            <TextBlock Text="真空閥 / 泵" FontSize="18" FontWeight="Bold" />
-                            <StackPanel x:Name="PnlVac" Spacing="2" />
-                            <TextBlock x:Name="TxtVacFb" FontFamily="monospace" TextWrapping="Wrap" />
-                            <TextBlock Text="ALD 閥（手動脈衝前請確認管路）" FontSize="18" FontWeight="Bold" Margin="0,12,0,0" />
-                            <WrapPanel x:Name="PnlAld" />
-                            <Button x:Name="BtnAldAllOff" Content="ALD 閥全關" />
+                    <Border DockPanel.Dock="Top" x:Name="BdLlBar" Classes="chamberBar">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Border x:Name="BdLlChip" Classes="chip"><TextBlock x:Name="TxtLlChip" Foreground="White" FontWeight="Bold" /></Border>
+                            <TextBlock x:Name="TxtLlBar" VerticalAlignment="Center" FontFamily="monospace" />
                         </StackPanel>
-                        <!-- 加熱 / MFC -->
-                        <StackPanel Grid.Column="1" Spacing="4" Margin="4">
-                            <TextBlock Text="加熱" FontSize="18" FontWeight="Bold" />
-                            <Button x:Name="BtnGoHeat" Content="加熱設定已移到「加熱」頁 →" />
-                            <TextBlock Text="MFC" FontSize="18" FontWeight="Bold" Margin="0,12,0,0" />
-                            <ComboBox x:Name="CmbMfc" HorizontalAlignment="Stretch" />
-                            <Grid ColumnDefinitions="Auto,*">
-                                <TextBlock x:Name="TxtMfcUnit" Text="設定" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <NumericUpDown Grid.Column="1" x:Name="NumMfc" Value="0" Minimum="0" Maximum="2000" Increment="1" FormatString="0.0" />
-                            </Grid>
-                            <CheckBox x:Name="ChkMfcUp" Content="開上游閥（MFC__UP）" IsChecked="True" />
-                            <WrapPanel>
-                                <Button x:Name="BtnMfcApply" Content="套用" Margin="0,0,6,6" />
-                                <Button x:Name="BtnMfcOff" Content="關此路" Margin="0,0,6,6" />
-                                <Button x:Name="BtnMfcAllOff" Content="全部關閉" Margin="0,0,6,6" />
-                            </WrapPanel>
-                            <TextBlock x:Name="TxtMfcInfo" FontFamily="monospace" />
-                        </StackPanel>
-                        <!-- PM 機構 -->
-                        <StackPanel Grid.Column="2" Spacing="4" Margin="4">
-                            <TextBlock Text="Heater module（步進）" FontSize="18" FontWeight="Bold" />
-                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
-                                <TextBlock Grid.Row="0" Text="目標 step" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <NumericUpDown Grid.Row="0" Grid.Column="1" x:Name="NumAxisTarget" Value="0" Minimum="-2000000" Maximum="2000000" Increment="100" FormatString="0" />
-                                <TextBlock Grid.Row="1" Text="速度 step/s" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <NumericUpDown Grid.Row="1" Grid.Column="1" x:Name="NumAxisSpeed" Minimum="1" Maximum="20000" Increment="100" Value="1000" FormatString="0" />
-                            </Grid>
-                            <WrapPanel>
-                                <Button x:Name="BtnAxisMove" Content="移動" Margin="0,0,6,6" />
-                                <Button x:Name="BtnAxisHome" Content="原點復歸" Margin="0,0,6,6" />
-                            </WrapPanel>
-                            <TextBlock x:Name="TxtAxisInfo" FontFamily="monospace" />
-                            <TextBlock Text="Wafer lift（氣缸）" FontSize="18" FontWeight="Bold" Margin="0,12,0,0" />
-                            <WrapPanel>
-                                <Button x:Name="BtnLiftUp" Content="上升" Margin="0,0,6,6" />
-                                <Button x:Name="BtnLiftDown" Content="下降" Margin="0,0,6,6" />
-                            </WrapPanel>
-                            <TextBlock x:Name="TxtLiftInfo" FontFamily="monospace" />
+                    </Border>
+                    <TextBlock DockPanel.Dock="Top" x:Name="TxtLlLock" Foreground="#B03030" FontWeight="Bold" Margin="4,6,0,6" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="*,*">
+                        <StackPanel Grid.Column="0" Spacing="8" Margin="4">
+                            <TextBlock Text="Loadlock / PM 狀態" FontSize="18" FontWeight="Bold" />
+                            <TextBlock x:Name="TxtXferStatus" FontFamily="monospace" />
                             <TextBlock Text="Loadlock 單步（SLK）" FontSize="18" FontWeight="Bold" Margin="0,12,0,0" />
-                            <WrapPanel>
+                            <WrapPanel x:Name="PnlLlButtons">
                                 <Button x:Name="BtnLlPump" Content="LL 抽氣" Margin="0,0,6,6" />
                                 <Button x:Name="BtnLlVent" Content="LL 洩壓" Margin="0,0,6,6" />
                                 <Button x:Name="BtnSvOpen" Content="開 SV" Margin="0,0,6,6" />
                                 <Button x:Name="BtnSvClose" Content="關 SV" Margin="0,0,6,6" />
                             </WrapPanel>
+                            <TextBlock Text="晶圓位置記錄" FontSize="18" FontWeight="Bold" Margin="0,12,0,0" />
+                            <TextBlock x:Name="TxtWaferNote" Foreground="Gray" TextWrapping="Wrap" />
+                            <TextBlock Text="修正晶圓位置（工程師，確認實物後）" FontWeight="Bold" Margin="0,8,0,0" />
+                            <TextBlock Text="目前沒有晶圓感測器，位置靠流程記錄。流程中途失敗會變「不明」，看過實物後在這裡設定。" TextWrapping="Wrap" Foreground="Gray" FontSize="12" />
+                            <StackPanel x:Name="PnlWaferEdit" Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Loadlock 手臂" Width="100" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="CmbWaferLl" Width="110" />
+                                    <TextBlock Text="PM" Width="30" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                    <ComboBox x:Name="CmbWaferPm" Width="110" />
+                                </StackPanel>
+                                <Button x:Name="BtnWaferSet" Content="設定晶圓位置" />
+                            </StackPanel>
                         </StackPanel>
+                        <DockPanel Grid.Column="1" Margin="12,4,4,4">
+                            <TextBlock DockPanel.Dock="Top" Text="傳片步驟記錄" FontSize="18" FontWeight="Bold" />
+                            <ListBox x:Name="LstXferLog" FontFamily="monospace" />
+                        </DockPanel>
                     </Grid>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="加熱">
-                <!-- 2026-11-12：16 組加熱各一個小框，直接設定（不用下拉選單）。常駐設定：設好就不動，配方只檢查溫度 -->
+            <TabItem Header="PM Chamber">
                 <DockPanel Margin="8">
-                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,6">
-                        <TextBlock Text="升溫速率 °C/min" VerticalAlignment="Center" />
-                        <NumericUpDown x:Name="NumHeatRampAll" Value="0" Minimum="0" Maximum="50" Increment="1" FormatString="0.0" Width="120" ToolTip.Tip="按「套用」時一起送出；0 = 不限速" />
-                        <Button x:Name="BtnHeatAllOff2" Content="全部關閉" Background="#B03030" Foreground="White" />
-                        <TextBlock Text="常駐設定：設好就一直維持，配方只檢查溫度、不會改。斷電重開後要人員按「恢復」才會再加熱。" VerticalAlignment="Center" Foreground="#5A6B7D" FontSize="12" />
-                    </StackPanel>
-                    <TextBlock DockPanel.Dock="Top" x:Name="TxtHeatLock" Foreground="#B03030" FontWeight="Bold" Margin="4,0,0,6" />
-                    <UniformGrid x:Name="GrdHeaters" Columns="4" />
+                    <!-- Chamber 狀態列：狀態 / 配方 / 步驟 / 剩餘 / 晶圓；右側 手動操作 | 製程監看、設為維修 -->
+                    <Border DockPanel.Dock="Top" x:Name="BdPmBar" Classes="chamberBar">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="BtnPmManual" Content="手動操作" Background="#46607A" Foreground="White" />
+                                <Button x:Name="BtnPmMonitor" Content="製程監看" Background="#46607A" Foreground="White" />
+                                <Button x:Name="BtnPmMaint" Content="設為維修…" Margin="12,0,0,0" Background="#E65100" Foreground="White" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border x:Name="BdPmChip" Classes="chip"><TextBlock x:Name="TxtPmChip" Foreground="White" FontWeight="Bold" /></Border>
+                                <TextBlock x:Name="TxtPmBar" VerticalAlignment="Center" FontFamily="monospace" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <TextBlock DockPanel.Dock="Top" x:Name="TxtManualLock" Foreground="#B03030" FontWeight="Bold" Margin="4,6,0,6" TextWrapping="Wrap" />
+                    <Grid>
+                    <Grid x:Name="PnlPmManual" ColumnDefinitions="520,*">
+                        <ScrollViewer Grid.Column="0">
+                            <Grid x:Name="PnlManual" ColumnDefinitions="*,*">
+                                <StackPanel Grid.Column="0" Spacing="4" Margin="4">
+                                    <TextBlock Text="真空閥 / 泵" FontSize="16" FontWeight="Bold" />
+                                    <StackPanel x:Name="PnlVac" Spacing="2" />
+                                    <TextBlock x:Name="TxtVacFb" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
+                                    <TextBlock Text="ALD 閥" FontSize="16" FontWeight="Bold" Margin="0,8,0,0" />
+                                    <WrapPanel x:Name="PnlAld" />
+                                    <Button x:Name="BtnAldAllOff" Content="ALD 閥全關" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="4" Margin="4">
+                                    <TextBlock Text="MFC" FontSize="16" FontWeight="Bold" />
+                                    <ComboBox x:Name="CmbMfc" HorizontalAlignment="Stretch" />
+                                    <Grid ColumnDefinitions="Auto,*">
+                                        <TextBlock x:Name="TxtMfcUnit" Text="設定" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <NumericUpDown Grid.Column="1" x:Name="NumMfc" Value="0" Minimum="0" Maximum="2000" Increment="1" FormatString="0.0" />
+                                    </Grid>
+                                    <CheckBox x:Name="ChkMfcUp" Content="開上游閥（MFC__UP）" IsChecked="True" />
+                                    <WrapPanel>
+                                        <Button x:Name="BtnMfcApply" Content="套用" Margin="0,0,6,6" />
+                                        <Button x:Name="BtnMfcOff" Content="關此路" Margin="0,0,6,6" />
+                                        <Button x:Name="BtnMfcAllOff" Content="全部關閉" Margin="0,0,6,6" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="TxtMfcInfo" FontFamily="monospace" FontSize="12" />
+                                    <TextBlock Text="Heater module（步進）" FontSize="16" FontWeight="Bold" Margin="0,8,0,0" />
+                                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
+                                        <TextBlock Grid.Row="0" Text="目標 step" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <NumericUpDown Grid.Row="0" Grid.Column="1" x:Name="NumAxisTarget" Value="0" Minimum="-2000000" Maximum="2000000" Increment="100" FormatString="0" />
+                                        <TextBlock Grid.Row="1" Text="速度 step/s" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <NumericUpDown Grid.Row="1" Grid.Column="1" x:Name="NumAxisSpeed" Minimum="1" Maximum="20000" Increment="100" Value="1000" FormatString="0" />
+                                    </Grid>
+                                    <WrapPanel>
+                                        <Button x:Name="BtnAxisMove" Content="移動" Margin="0,0,6,6" />
+                                        <Button x:Name="BtnAxisHome" Content="原點復歸" Margin="0,0,6,6" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="TxtAxisInfo" FontFamily="monospace" FontSize="12" />
+                                    <TextBlock Text="Wafer lift（氣缸）" FontSize="16" FontWeight="Bold" Margin="0,8,0,0" />
+                                    <WrapPanel>
+                                        <Button x:Name="BtnLiftUp" Content="上升" Margin="0,0,6,6" />
+                                        <Button x:Name="BtnLiftDown" Content="下降" Margin="0,0,6,6" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="TxtLiftInfo" FontFamily="monospace" FontSize="12" />
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+                        <!-- 加熱條列表（規格書 4.4）：一組一列 PV / SP / 偏差 / 輸出 / 上限 / 新設定 -->
+                        <DockPanel Grid.Column="1" Margin="8,0,0,0">
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,4">
+                                <TextBlock Text="加熱" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Text="升溫速率" VerticalAlignment="Center" FontSize="12" />
+                                <NumericUpDown x:Name="NumHeatRampAll" Value="0" Minimum="0" Maximum="50" Increment="1" FormatString="0.0" Width="96" ShowButtonSpinner="False" ToolTip.Tip="°C/min，0 = 不限速；套用 / 一鍵升溫時一起送出" />
+                                <TextBlock Text="°C/min" VerticalAlignment="Center" FontSize="12" />
+                                <Button x:Name="BtnHeatUp" Content="一鍵升溫…" Background="#E65100" Foreground="White" />
+                                <Button x:Name="BtnHeatDown" Content="一鍵降溫…" />
+                                <Button x:Name="BtnHeatStop" Content="停止升 / 降溫" />
+                                <Button x:Name="BtnHeatAllOff2" Content="全部關閉" Background="#B03030" Foreground="White" />
+                                <CheckBox x:Name="ChkHeatHide" Content="隱藏未使用" FontSize="12" />
+                            </StackPanel>
+                            <TextBlock DockPanel.Dock="Top" x:Name="TxtHeatLock" Foreground="#B03030" FontWeight="Bold" FontSize="12" TextWrapping="Wrap" />
+                            <TextBlock DockPanel.Dock="Top" x:Name="TxtHeatJob" Foreground="#E65100" FontWeight="Bold" FontSize="12" TextWrapping="Wrap" />
+                            <Grid DockPanel.Dock="Top" x:Name="GrdHeatHead" Background="#D5DDE6" />
+                            <ScrollViewer>
+                                <StackPanel x:Name="PnlHeatRows" />
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Grid>
+                    <!-- 製程監看：配方步驟表（目前步驟藍框）+ SP / PV 表 -->
+                    <Grid x:Name="PnlPmMonitor" ColumnDefinitions="*,*" IsVisible="False">
+                        <DockPanel Grid.Column="0" Margin="4">
+                            <TextBlock DockPanel.Dock="Top" x:Name="TxtMonHead" FontSize="16" FontWeight="Bold" />
+                            <ProgressBar DockPanel.Dock="Top" x:Name="PrgMon" Height="14" Minimum="0" Maximum="100" Margin="0,4" />
+                            <TextBlock DockPanel.Dock="Top" x:Name="TxtMonCycle" FontFamily="monospace" Margin="0,0,0,4" />
+                            <ListBox x:Name="LstMonSteps" FontFamily="monospace" />
+                        </DockPanel>
+                        <DockPanel Grid.Column="1" Margin="12,4,4,4">
+                            <TextBlock DockPanel.Dock="Top" Text="設定值 / 實際值" FontSize="16" FontWeight="Bold" />
+                            <ScrollViewer>
+                                <TextBlock x:Name="TxtMonSpPv" FontFamily="monospace" FontSize="13" />
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Grid>
+                    </Grid>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="傳片">
-                <Grid ColumnDefinitions="*,*" Margin="8">
-                    <StackPanel Grid.Column="0" Spacing="8" Margin="4">
-                        <TextBlock Text="晶圓位置" FontSize="18" FontWeight="Bold" />
-                        <StackPanel Orientation="Horizontal" Spacing="16">
-                            <Border x:Name="BoxLl" Width="200" Height="90" CornerRadius="6" BorderBrush="#555" BorderThickness="2">
-                                <TextBlock x:Name="TxtWaferLl" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" FontSize="16" />
-                            </Border>
-                            <TextBlock Text="⇄ SV" VerticalAlignment="Center" FontSize="18" x:Name="TxtWaferSv" />
-                            <Border x:Name="BoxPm" Width="200" Height="90" CornerRadius="6" BorderBrush="#555" BorderThickness="2">
-                                <TextBlock x:Name="TxtWaferPm" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" FontSize="16" />
-                            </Border>
-                        </StackPanel>
-                        <TextBlock x:Name="TxtWaferNote" Foreground="Gray" TextWrapping="Wrap" />
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-                            <Button x:Name="BtnXferLoad" Content="送片 LL → PM" Background="#2E7D32" Foreground="White" />
-                            <Button x:Name="BtnXferUnload" Content="取片 PM → LL" Background="#2E7D32" Foreground="White" />
-                            <Button x:Name="BtnXferAbort" Content="中止" Background="#B03030" Foreground="White" />
-                        </StackPanel>
-                        <TextBlock x:Name="TxtXferWhy" Foreground="#B03030" TextWrapping="Wrap" />
-                        <TextBlock x:Name="TxtXferState" FontSize="18" FontWeight="Bold" />
-                        <TextBlock Text="步驟記錄" FontWeight="Bold" />
-                        <ListBox x:Name="LstXferLog" FontFamily="monospace" Height="300" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="8" Margin="16,4,4,4">
-                        <TextBlock Text="PM / Loadlock 狀態" FontSize="18" FontWeight="Bold" />
-                        <TextBlock x:Name="TxtXferStatus" FontFamily="monospace" />
-                        <TextBlock Text="修正晶圓位置（工程師，確認實物後）" FontSize="18" FontWeight="Bold" Margin="0,16,0,0" />
-                        <TextBlock Text="目前沒有晶圓感測器，位置靠流程記錄。流程中途失敗會變「不明」，看過實物後在這裡設定。" TextWrapping="Wrap" Foreground="Gray" />
-                        <StackPanel x:Name="PnlWaferEdit" Spacing="6">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="Loadlock 手臂" Width="110" VerticalAlignment="Center" />
-                                <ComboBox x:Name="CmbWaferLl" Width="120" />
-                                <TextBlock Text="PM" Width="40" VerticalAlignment="Center" Margin="16,0,0,0" />
-                                <ComboBox x:Name="CmbWaferPm" Width="120" />
-                            </StackPanel>
-                            <Button x:Name="BtnWaferSet" Content="設定晶圓位置" />
-                        </StackPanel>
-                    </StackPanel>
+            <TabItem Header="警報">
+                <Grid ColumnDefinitions="3*,2*" Margin="8">
+                    <DockPanel Grid.Column="0">
+                        <TextBlock DockPanel.Dock="Top" Text="目前警報（● = 未確認；按上方 🔕 確認 / 消音）" FontWeight="Bold" Margin="0,0,0,4" />
+                        <ListBox x:Name="LstActive" />
+                    </DockPanel>
+                    <Border Grid.Column="1" Classes="card" Margin="8,0,0,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Classes="cardHead" Text="處置說明" />
+                            <Button DockPanel.Dock="Bottom" x:Name="BtnGoEvents" Content="到 Event Log 看歷史" Margin="8" />
+                            <ScrollViewer>
+                                <TextBlock x:Name="TxtAlarmHelp" Margin="10" TextWrapping="Wrap" Text="選一筆警報看說明" />
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
                 </Grid>
             </TabItem>
             <TabItem Header="Recipe">
@@ -485,24 +592,34 @@
                     </DockPanel>
                 </Grid>
             </TabItem>
+            <TabItem Header="Event Log">
+                <DockPanel Margin="8">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                        <TextBlock Text="事件記錄（最新在上）" FontWeight="Bold" VerticalAlignment="Center" />
+                        <ComboBox x:Name="CmbEvtRange" Width="140" />
+                        <ComboBox x:Name="CmbEvtLevel" Width="120" />
+                        <TextBox x:Name="TxtEvtKey" Width="220" Watermark="關鍵字（來源 / 訊息）" />
+                        <Button x:Name="BtnEvtQuery" Content="查詢" />
+                        <CheckBox x:Name="ChkEvtLive" Content="自動更新" IsChecked="True" />
+                        <Button x:Name="BtnEvtCsv" Content="匯出 CSV" />
+                        <TextBlock x:Name="TxtEvtInfo" VerticalAlignment="Center" Foreground="#606060" />
+                    </StackPanel>
+                    <ListBox x:Name="LstLog" FontFamily="monospace" />
+                </DockPanel>
+            </TabItem>
             <TabItem Header="使用者">
                 <Grid ColumnDefinitions="*,*" Margin="8">
                     <StackPanel Grid.Column="0" Spacing="6" Margin="4">
-                        <TextBlock Text="變更我的密碼" FontSize="18" FontWeight="Bold" />
+                        <TextBlock Text="使用者等級（2026-12-15 定案 5 級）" FontSize="18" FontWeight="Bold" />
                         <TextBlock x:Name="TxtMe" />
-                        <TextBox x:Name="TxtMyOld" PasswordChar="●" Watermark="目前密碼" Width="260" HorizontalAlignment="Left" />
-                        <TextBox x:Name="TxtMyNew" PasswordChar="●" Watermark="新密碼（4–64 字）" Width="260" HorizontalAlignment="Left" />
-                        <TextBox x:Name="TxtMyNew2" PasswordChar="●" Watermark="再輸入一次新密碼" Width="260" HorizontalAlignment="Left" />
-                        <Button x:Name="BtnMyPw" Content="變更密碼" />
-                        <TextBlock Text="權限說明" FontSize="18" FontWeight="Bold" Margin="0,16,0,0" />
-                        <TextBlock FontFamily="monospace" Text="檢視（未登入）：看畫面、安全停止、中止流程&#10;操作員：+ Reset、執行配方、抽真空 / 回填、Loadlock&#10;工程師：+ 手動操作、編輯 / 存檔配方、漏率測試、保養計數&#10;管理員：+ 使用者管理&#10;（傳片：操作員；修正晶圓位置：工程師）&#10;一段時間沒有操作自動登出（config hmi.idleLogoutMinutes）" />
+                        <TextBlock FontFamily="monospace" TextWrapping="Wrap" Text="檢視（未登入）：看畫面、安全停止、中止流程&#10;操作員：+ Reset、Sequence、傳片、Loadlock、一鍵復原、一鍵升溫 / 降溫&#10;工程師：+ 手動操作、編輯配方、晶圓位置、保養、溫度組合、Chamber 維修、ALD 續跑、製程模式&#10;管理員：+ 使用者管理&#10;原廠服務：+ 互鎖 / 通訊 / 壓力計參數、韌體更新（帳號 service + 當天服務碼）&#10;&#10;密碼 8–64 字；同一帳號連錯 5 次鎖 15 分鐘；30 分鐘沒有操作自動登出。&#10;登入、切換使用者、變更密碼、登出：按頂部使用者鈕。" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" x:Name="PnlUsers" Spacing="6" Margin="4">
                         <TextBlock Text="使用者管理（管理員）" FontSize="18" FontWeight="Bold" />
                         <ListBox x:Name="LstUsers" Height="220" />
                         <TextBox x:Name="TxtUName" Watermark="帳號" Width="260" HorizontalAlignment="Left" />
                         <ComboBox x:Name="CmbURole" Width="260" />
-                        <TextBox x:Name="TxtUPw" PasswordChar="●" Watermark="密碼（新增 / 重設時填）" Width="260" HorizontalAlignment="Left" />
+                        <TextBox x:Name="TxtUPw" PasswordChar="●" Watermark="密碼（新增 / 重設時填，8–64 字）" Width="260" HorizontalAlignment="Left" />
                         <WrapPanel>
                             <Button x:Name="BtnUAdd" Content="新增" Margin="0,0,6,6" />
                             <Button x:Name="BtnURole" Content="改等級" Margin="0,0,6,6" />
@@ -551,17 +668,96 @@
             </DockPanel>
         </Border>
     </Border>
-    <!-- 登入視窗（蓋在畫面上） -->
+    <!-- 登入視窗（使用者鈕） -->
     <Border x:Name="PnlLogin" IsVisible="False" Background="#80000000">
-        <Border Background="White" Padding="24" CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Center" Width="360">
+        <Border Background="White" Padding="24" CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Center" Width="400">
             <StackPanel Spacing="8">
-                <TextBlock Text="登入" FontSize="20" FontWeight="Bold" />
+                <TextBlock x:Name="TxtLoginTitle" Text="登入" FontSize="20" FontWeight="Bold" />
+                <TextBlock x:Name="TxtLoginWho" Foreground="#5A6B7D" TextWrapping="Wrap" />
                 <TextBox x:Name="TxtLoginName" Watermark="帳號" />
                 <TextBox x:Name="TxtLoginPw" PasswordChar="●" Watermark="密碼" />
                 <TextBlock x:Name="TxtLoginErr" Foreground="#B03030" TextWrapping="Wrap" />
+                <TextBlock Text="原廠服務：帳號 service，密碼 = 當天服務碼" FontSize="11" Foreground="#8A96A3" />
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                    <Button x:Name="BtnLoginOk" Content="登入" IsDefault="True" />
                     <Button x:Name="BtnLoginCancel" Content="取消" IsCancel="True" />
+                    <Button x:Name="BtnLoginOk" Content="登入" IsDefault="True" Background="#1565C0" Foreground="White" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+    <!-- 變更我的密碼 -->
+    <Border x:Name="PnlPw" IsVisible="False" Background="#80000000">
+        <Border Background="White" Padding="24" CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Center" Width="380">
+            <StackPanel Spacing="8">
+                <TextBlock x:Name="TxtPwTitle" Text="變更密碼" FontSize="20" FontWeight="Bold" />
+                <TextBox x:Name="TxtMyOld" PasswordChar="●" Watermark="目前密碼" />
+                <TextBox x:Name="TxtMyNew" PasswordChar="●" Watermark="新密碼（8–64 字）" />
+                <TextBox x:Name="TxtMyNew2" PasswordChar="●" Watermark="再輸入一次新密碼" />
+                <TextBlock x:Name="TxtPwErr" Foreground="#B03030" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button x:Name="BtnPwCancel" Content="取消" IsCancel="True" />
+                    <Button x:Name="BtnMyPw" Content="變更密碼" Background="#1565C0" Foreground="White" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+    <!-- 一鍵升溫 / 降溫 -->
+    <Border x:Name="PnlHeatProfile" IsVisible="False" Background="#80000000">
+        <Border Background="White" Padding="20" CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Center" Width="620">
+            <StackPanel Spacing="8">
+                <TextBlock x:Name="TxtHpTitle" Text="一鍵升溫" FontSize="20" FontWeight="Bold" />
+                <StackPanel x:Name="PnlHpPick" Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="溫度組合" VerticalAlignment="Center" />
+                    <ComboBox x:Name="CmbHeatProfile" Width="260" />
+                    <Button x:Name="BtnHpDelete" Content="刪除這組" />
+                </StackPanel>
+                <TextBlock x:Name="TxtHpPlan" FontFamily="monospace" FontSize="13" TextWrapping="Wrap" />
+                <TextBlock x:Name="TxtHpErr" Foreground="#B03030" TextWrapping="Wrap" />
+                <StackPanel x:Name="PnlHpSave" Orientation="Horizontal" Spacing="8">
+                    <TextBox x:Name="TxtHpName" Width="220" Watermark="新組合名稱（工程師）" />
+                    <Button x:Name="BtnHpSave" Content="把目前加熱設定存成組合" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button x:Name="BtnHpCancel" Content="取消" IsCancel="True" />
+                    <Button x:Name="BtnHpOk" Content="開始" Background="#E65100" Foreground="White" FontWeight="Bold" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+    <!-- 一鍵復原（規格書 3.4）：五步進度，前 4 步完成才可選下一步 -->
+    <Border x:Name="PnlRecovery" IsVisible="False" Background="#80000000">
+        <Border Background="White" Padding="20" CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Center" Width="660">
+            <StackPanel Spacing="8">
+                <TextBlock Text="一鍵復原" FontSize="20" FontWeight="Bold" />
+                <TextBlock x:Name="TxtRecInfo" TextWrapping="Wrap" />
+                <StackPanel x:Name="PnlRecSteps" Spacing="4" />
+                <TextBlock Text="5 選下一步" FontWeight="Bold" Margin="0,6,0,0" />
+                <WrapPanel x:Name="PnlRecNext">
+                    <Button x:Name="BtnRecResume" Content="續跑" Margin="0,0,8,6" Background="#2E7D32" Foreground="White" />
+                    <Button x:Name="BtnRecUnload" Content="取片回 Loadlock" Margin="0,0,8,6" />
+                    <Button x:Name="BtnRecStay" Content="留在 PM（結束）" Margin="0,0,8,6" />
+                </WrapPanel>
+                <TextBlock x:Name="TxtRecNext" FontSize="12" Foreground="#5A6B7D" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button x:Name="BtnRecClose" Content="關閉" IsCancel="True" />
+                    <Button x:Name="BtnRecStop" Content="停止" />
+                    <Button x:Name="BtnRecRun" Content="開始" Background="#1565C0" Foreground="White" FontWeight="Bold" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+    <!-- 確認視窗（規格書第 5 章）：預設停在取消；危險動作要勾「我已確認」 -->
+    <Border x:Name="PnlConfirm" IsVisible="False" Background="#80000000">
+        <Border Background="White" Padding="20" CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Center" Width="520">
+            <StackPanel Spacing="10">
+                <TextBlock x:Name="TxtCfmTitle" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" />
+                <TextBlock x:Name="TxtCfmBody" TextWrapping="Wrap" />
+                <TextBox x:Name="TxtCfmInput" IsVisible="False" />
+                <TextBlock x:Name="TxtCfmErr" Foreground="#B03030" TextWrapping="Wrap" />
+                <CheckBox x:Name="ChkCfmDanger" Content="我已確認現場狀況，了解這個動作的影響" IsVisible="False" Foreground="#B03030" FontWeight="Bold" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button x:Name="BtnCfmCancel" Content="取消" MinWidth="90" HorizontalContentAlignment="Center" />
+                    <Button x:Name="BtnCfmOk" Content="確定" MinWidth="90" HorizontalContentAlignment="Center" Background="#1565C0" Foreground="White" FontWeight="Bold" />
                 </StackPanel>
             </StackPanel>
         </Border>

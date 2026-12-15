@@ -156,8 +156,7 @@ public partial class MainWindow
             Op("Lift 下降", () => Cmd("Wafer lift 下降", () => m.SetWaferLift(false)));
             Op("Heater 到 Process", () => _ = Do($"Heater module 移動到 Process（{cfg.Transfer.HeaterProcessSteps} step）", () => m.HeaterMoveAsync(cfg.Transfer.HeaterProcessSteps, 1000)));
             Op("Heater 原點復歸", () => _ = Do("Heater module 原點復歸", () => m.HeaterHomeAsync(1000)));
-            Op("加熱設定 →", () => C<TabControl>("Tabs").SelectedItem = Tab("加熱"), lockable: false);
-            Op("手動頁 →", () => C<TabControl>("Tabs").SelectedItem = Tab("手動操作"), lockable: false);
+            Op("PM 分頁（加熱）→", () => GoTab("PM Chamber"), lockable: false);
         }
         else                                              // Loadlock：LL、SV、LL 粗抽 / 洩壓閥
         {
@@ -192,7 +191,7 @@ public partial class MainWindow
                     Op("LL 洩壓", () => Ll(LoadlockCommand.Vent));
                     Op("開 SV", () => Ll(LoadlockCommand.SvOpen));
                     Op("關 SV", () => Ll(LoadlockCommand.SvClose));
-                    Op("傳片頁 →", () => C<TabControl>("Tabs").SelectedItem = Tab("傳片"), lockable: false);
+                    Op("Loadlock 分頁 →", () => GoTab("Loadlock"), lockable: false);
                     break;
             }
         }

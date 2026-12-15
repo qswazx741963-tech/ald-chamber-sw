@@ -36,7 +36,6 @@ public partial class MainWindow
     private readonly List<Ellipse> _linkLamps = new();
     private DateTime _recentAt = DateTime.MinValue;
     private DateTime _logClearedAt = DateTime.MinValue;
-    private MenuItem? _menuLogin;
 
     private void WireHeader()
     {
@@ -44,12 +43,12 @@ public partial class MainWindow
         var links = C<StackPanel>("PnlLinks");
         foreach (var mod in Modules)
         {
-            var lamp = new Ellipse { Width = 14, Height = 14, Fill = HOff, VerticalAlignment = VerticalAlignment.Center };
+            var lamp = new Ellipse { Width = 12, Height = 12, Fill = HOff, VerticalAlignment = VerticalAlignment.Center };
             _linkLamps.Add(lamp);
             links.Children.Add(new StackPanel
             {
-                Orientation = Orientation.Horizontal, Spacing = 4,
-                Children = { lamp, new TextBlock { Text = mod.Name, Foreground = Brushes.White, FontSize = 13, VerticalAlignment = VerticalAlignment.Center } },
+                Orientation = Orientation.Horizontal, Spacing = 3,
+                Children = { lamp, new TextBlock { Text = mod.Name, Foreground = Brushes.White, FontSize = 12, VerticalAlignment = VerticalAlignment.Center } },
             });
         }
         C<Button>("BtnLinks").Click += (_, _) => { C<Border>("PnlStatus").IsVisible = true; RenderStatusPopup(); };
@@ -57,43 +56,105 @@ public partial class MainWindow
         C<Button>("BtnStatusAlarm").Click += (_, _) =>
         {
             C<Border>("PnlStatus").IsVisible = false;
-            C<TabControl>("Tabs").SelectedIndex = 1;   // 警報
+            GoTab("警報");
         };
 
         C<Button>("BtnLogClear").Click += (_, _) => { _logClearedAt = DateTime.Now; _recentAt = DateTime.MinValue; };
 
-        // 右上角選單：各頁面 + 登入 / 登出
+        // 上方分頁（主頁面 / Loadlock / PM Chamber / 警報）
         var tabs = C<TabControl>("Tabs");
-        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
-        foreach (var t in tabs.Items.OfType<TabItem>())
+        var strip = C<StackPanel>("PnlTabs");
+        foreach (var name in TopTabs)
         {
-            var tab = t;
-            var item = new MenuItem { Header = t.Header?.ToString(), FontSize = 15, MinWidth = 200 };
-            item.Click += (_, _) => tabs.SelectedItem = tab;
-            menu.Items.Add(item);
+            var lamp = new Ellipse { Width = 10, Height = 10, Fill = HOff, VerticalAlignment = VerticalAlignment.Center };
+            var text = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center };
+            var b = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { lamp, text } } };
+            b.Classes.Add("tab");
+            b.Click += (_, _) => GoTab(name);
+            strip.Children.Add(b);
+            _tabBtns.Add((name, b, lamp, text));
         }
-        menu.Items.Add(new Separator());
-        _menuLogin = new MenuItem { Header = "登入", FontSize = 15 };
-        _menuLogin.Click += (_, _) => LoginClicked();
-        menu.Items.Add(_menuLogin);
+
+        // 右上角選單：少用的頁面分三組（登入 / 換使用者在頂部使用者鈕，不放這裡）
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        foreach (var (group, pages) in MenuGroups)
+        {
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = group, IsEnabled = false, FontSize = 12, FontWeight = FontWeight.Bold });
+            foreach (var page in pages)
+            {
+                bool later = Tab(page) is null;   // 規格書已定、還沒做的頁面先列出來（灰）
+                var mi = new MenuItem { Header = later ? $"    {page}（下一版）" : $"    {page}", FontSize = 15, MinWidth = 220, IsEnabled = !later, Tag = page };
+                mi.Click += (_, _) => GoTab(page);
+                menu.Items.Add(mi);
+            }
+        }
         menu.Opening += (_, _) =>
         {
-            var tabItems = tabs.Items.OfType<TabItem>().ToList();
-            int i = 0;
             foreach (var mi in menu.Items.OfType<MenuItem>())
-            {
-                if (mi == _menuLogin) { mi.Header = _user is null ? "登入" : $"登出（{_user}）"; continue; }
-                var tab = tabItems[i++];
-                mi.Header = (tab == tabs.SelectedItem ? "▶ " : "    ") + tab.Header;
-            }
+                if (mi.Tag is string page && Tab(page) is { } t)
+                    mi.Header = (t == tabs.SelectedItem ? "▶ " : "    ") + page;
         };
         C<Button>("BtnMenu").Flyout = menu;
+        C<Button>("BtnRecent").Click += (_, _) => GoTab("警報");
         tabs.SelectionChanged += (_, _) => UpdateMenuButton();
         UpdateMenuButton();
     }
 
+    private static readonly string[] TopTabs = { "主頁面", "Loadlock", "PM Chamber", "警報" };
+    private static readonly (string Group, string[] Pages)[] MenuGroups =
+    {
+        ("生產", new[] { "Recipe", "批次", "履歷", "趨勢", "Event Log" }),
+        ("工程", new[] { "保養", "IO 監看", "互鎖狀態", "Config" }),
+        ("系統", new[] { "系統", "使用者" }),
+    };
+    private readonly List<(string Name, Button Btn, Ellipse Lamp, TextBlock Text)> _tabBtns = new();
+
+    /// <summary>切到某一頁（上方分頁或選單頁）。</summary>
+    private void GoTab(string header)
+    {
+        if (Tab(header) is { } t) C<TabControl>("Tabs").SelectedItem = t;
+    }
+
     private void UpdateMenuButton()
-        => C<Button>("BtnMenu").Content = $"☰  {(C<TabControl>("Tabs").SelectedItem as TabItem)?.Header}  ▾";
+    {
+        var cur = (C<TabControl>("Tabs").SelectedItem as TabItem)?.Header?.ToString() ?? "";
+        bool top = TopTabs.Contains(cur);
+        C<Button>("BtnMenu").Content = top ? "☰  選單  ▾" : $"☰  {cur}  ▾";
+        foreach (var (name, b, _, _) in _tabBtns) b.Classes.Set("on", name == cur);
+    }
+
+    private static Health Worst(IEnumerable<Health> hs) => hs.Aggregate(Health.Ok, (a, b) =>
+        a == Health.Alarm || b == Health.Alarm ? Health.Alarm : a == Health.Offline || b == Health.Offline ? Health.Offline
+        : a == Health.Warning || b == Health.Warning ? Health.Warning : Health.Ok);
+
+    /// <summary>分頁小燈與「警報 (n)」。</summary>
+    private void RenderTabs(MachineSnapshot s, IReadOnlyCollection<ActiveAlarm> active)
+    {
+        Health H(string mod) => ModuleHealth(Modules.First(x => x.Name == mod), s, active);
+        var pm = Worst(new[] { H("製程"), H("加熱"), H("真空"), H("馬達") });
+        var all = !s.Connected ? Health.Offline : Worst(Modules.Select(m => ModuleHealth(m, s, active)));
+        int unacked = active.Count(a => !a.Acked) + _m!.Alarms.Latched.Count + (_seqFault ? 1 : 0);
+        bool unackedAlarm = active.Any(a => !a.Acked && a.Info.Level == AlarmLevel.Alarm) || _m.Alarms.Latched.Count > 0 || _seqFault;
+        foreach (var (name, b, lamp, text) in _tabBtns)
+        {
+            var h = name switch
+            {
+                "主頁面" => all,
+                "Loadlock" => H("LL"),
+                "PM Chamber" => _chamber?.State.PmMaintenance == true && pm == Health.Ok ? Health.Warning : pm,
+                _ => unackedAlarm ? Health.Alarm : unacked > 0 ? Health.Warning : active.Count > 0 ? Health.Warning : Health.Ok,
+            };
+            lamp.Fill = h == Health.Offline && !s.Connected && name != "主頁面" ? HOff : HealthBrush(h == Health.Offline ? Health.Alarm : h);
+            if (name == "警報")
+            {
+                text.Text = unacked > 0 ? $"警報 ({unacked})" : active.Count > 0 ? $"警報 ({active.Count})" : "警報";
+                b.Foreground = unacked > 0 ? Brushes.White : Brushes.Black;
+                b.Background = unacked == 0 ? null : unackedAlarm ? HAlarm : new SolidColorBrush(Color.Parse("#C79A00"));
+            }
+            if (name == "PM Chamber") text.Text = _chamber?.State.PmMaintenance == true ? "PM Chamber（維修）" : "PM Chamber";
+        }
+    }
 
     private Health ModuleHealth(LinkModule mod, MachineSnapshot s, IReadOnlyCollection<ActiveAlarm> active)
     {
@@ -120,11 +181,23 @@ public partial class MainWindow
         C<Button>("BtnLinks").Background = anyProblem && Tower.BlinkOn(DateTime.Now, _m.Config.Tower)
             ? new SolidColorBrush(Color.Parse("#7A2E2E")) : new SolidColorBrush(Color.Parse("#2B3D50"));
 
+        RenderTabs(s, active);
+
+        // 第二列：有未確認的異常 / 警告時底色變紅 / 黃，第一行固定顯示最新那筆未確認（規格書 3.5 #1）
+        var unacked = active.Where(a => !a.Acked).Concat(_m.Alarms.Latched).OrderByDescending(a => a.Info.Level).ThenByDescending(a => a.Since).FirstOrDefault();
+        bool redRow = unacked?.Info.Level == AlarmLevel.Alarm || _seqFault;
+        C<Border>("BdRecent").Background = redRow ? new SolidColorBrush(Color.Parse("#8B1E1E"))
+            : unacked is not null ? new SolidColorBrush(Color.Parse("#7A6000")) : new SolidColorBrush(Color.Parse("#2B3D50"));
         if (_alarmLog is not null && DateTime.Now - _recentAt > TimeSpan.FromSeconds(1))
         {
             _recentAt = DateTime.Now;
-            C<TextBlock>("TxtRecent").Text = string.Join("\n", _alarmLog.Recent(2).Where(r => r.Time > _logClearedAt).Select(r =>
-                $"{r.Time:HH:mm:ss} {(r.Level == "Alarm" ? "異常" : r.Level == "Warning" ? "警告" : "訊息")} {r.Source}：{r.Message}"));
+            var lines = _alarmLog.Recent(2).Where(r => r.Time > _logClearedAt).Select(r =>
+                $"{r.Time:HH:mm:ss} {(r.Level == "Alarm" ? "異常" : r.Level == "Warning" ? "警告" : "訊息")} {r.Source}：{r.Message}").ToList();
+            if (unacked is not null)
+                lines = new[] { $"● 未確認 {unacked.Since:HH:mm:ss} {(unacked.Info.Level == AlarmLevel.Alarm ? "異常" : "警告")} {unacked.Info.Source}：{unacked.Info.Message}（點這裡看警報）" }
+                    .Concat(lines.Take(1)).ToList();
+            else if (_seqFault) lines = new[] { "● 未確認：流程異常停止（點這裡看警報，處理後可用一鍵復原）" }.Concat(lines.Take(1)).ToList();
+            C<TextBlock>("TxtRecent").Text = string.Join("\n", lines);
         }
         if (C<Border>("PnlStatus").IsVisible) RenderStatusPopup();
     }

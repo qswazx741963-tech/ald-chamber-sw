@@ -62,13 +62,17 @@ public partial class MainWindow
     private void RenderTransfer(MachineSnapshot s)
     {
         if (_m is null || _wafers is null) return;
-        void Box(string border, string text, string where, bool? has)
+        // 晶圓顏色全機統一（規格書 3.5 #5）
+        void Box(string border, string text, string where, bool? has, string id, WaferStage st)
         {
-            C<TextBlock>(text).Text = $"{where}\n{WaferMap.Text(has)}";
-            C<Border>(border).Background = new SolidColorBrush(Color.Parse(has switch { true => "#C8E6C9", false => "#F5F5F5", null => "#FFE0B2" }));
+            var t = C<TextBlock>(text);
+            t.Text = $"{where}\n{(has == true ? (id.Length > 0 ? id : "有片") + " " + WaferColors.Text(st) : WaferMap.Text(has))}";
+            t.Foreground = has == false ? Brushes.Gray : Brushes.White;
+            C<Border>(border).Background = has switch { true => WaferColors.For(st), false => Brushes.White, null => WaferColors.Unknown };
         }
-        Box("BoxLl", "TxtWaferLl", "Loadlock 手臂", _wafers.Loadlock);
-        Box("BoxPm", "TxtWaferPm", "PM", _wafers.Pm);
+        bool pmProc = SequenceRunning && _wafers.Pm == true;
+        Box("BoxLl", "TxtWaferLl", "Loadlock", _wafers.Loadlock, _wafers.LoadlockId, LlStage);
+        Box("BoxPm", "TxtWaferPm", "PM", _wafers.Pm, _wafers.PmId, pmProc ? WaferStage.Processing : PmStage);
         C<TextBlock>("TxtWaferSv").Text = s.SlitValve == LoadlockSv.Open ? "⇄ SV 開" : "｜ SV 關";
         C<TextBlock>("TxtWaferNote").Text = _wafers.Updated == default ? _wafers.Note : $"{_wafers.Updated:MM-dd HH:mm:ss} {_wafers.Note}";
 

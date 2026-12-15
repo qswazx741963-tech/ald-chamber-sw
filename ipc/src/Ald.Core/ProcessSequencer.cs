@@ -8,7 +8,7 @@ public sealed record SequencerProgress(SequencerState State, string Step, string
 public sealed record ResumeFrom(int Step, int AldCyclesDone = 0);
 
 /// <summary>流程位置（寫中斷點檔用）：步驟索引、步驟名稱、ALD 已完成 cycle（含續跑前的）。</summary>
-public sealed record SequencePosition(int Step, string StepName, StepKind Kind, int AldCyclesDone, int AldCycles);
+public sealed record RunPosition(int Step, string StepName, StepKind Kind, int AldCyclesDone, int AldCycles);
 
 /// <summary>
 /// 流程引擎：照 ProcessRecipe 一步一步下命令、等狀態。每一步都有逾時；
@@ -25,10 +25,10 @@ public sealed class ProcessSequencer
     public string Step { get; private set; } = "";
     public event Action<SequencerProgress>? Progress;
     /// <summary>每換一步、ALD 每 <see cref="CheckpointEveryCycles"/> 個 cycle 通知一次（寫中斷點檔）。</summary>
-    public event Action<SequencePosition>? Position;
+    public event Action<RunPosition>? Position;
     public int CheckpointEveryCycles { get; init; } = 10;
     /// <summary>目前位置（還沒開始 = null）。</summary>
-    public SequencePosition? Current { get; private set; }
+    public RunPosition? Current { get; private set; }
 
     /// <param name="poll">檢查狀態的間隔（測試可以設很短）</param>
     public ProcessSequencer(IMachine machine, TimeSpan? poll = null)
@@ -79,7 +79,7 @@ public sealed class ProcessSequencer
                 var st = r.Steps[i];
                 string at = r.Steps.Count > 1 ? $"Step {i + 1}/{r.Steps.Count} {st.Name}" : st.Name;
                 int done0 = i == first ? skipCycles : 0;
-                Mark(new SequencePosition(i, st.Name, st.Kind, done0, st.Ald?.Cycles ?? 0));
+                Mark(new RunPosition(i, st.Name, st.Kind, done0, st.Ald?.Cycles ?? 0));
                 switch (st.Kind)
                 {
                     case StepKind.PumpDown: await PumpDownAsync(st, at, token); break;
@@ -231,7 +231,7 @@ public sealed class ProcessSequencer
             if (doneNow - lastMark >= CheckpointEveryCycles)
             {
                 lastMark = doneNow - doneNow % CheckpointEveryCycles;
-                Mark(new SequencePosition(index, st.Name, StepKind.Ald, lastMark, full.Cycles));
+                Mark(new RunPosition(index, st.Name, StepKind.Ald, lastMark, full.Cycles));
             }
             UpdateCycle(index, st.Name, done0 + _m.Snapshot.AldCycle, full.Cycles);
             CheckHealthy();
@@ -280,11 +280,11 @@ public sealed class ProcessSequencer
     }
 
     // ------------------------------------------------------------ 工具
-    private void Mark(SequencePosition p) { Current = p; Position?.Invoke(p); }
+    private void Mark(RunPosition p) { Current = p; Position?.Invoke(p); }
 
     /// <summary>只更新目前位置（不寫檔），中斷時拿來顯示真正停在哪個 cycle。</summary>
     private void UpdateCycle(int index, string name, int done, int total)
-        => Current = new SequencePosition(index, name, StepKind.Ald, done, total);
+        => Current = new RunPosition(index, name, StepKind.Ald, done, total);
 
     private void Vac(VacuumOutputs bits, bool on)
         => _m.SetVacuum(on ? _m.VacuumCommand | bits : _m.VacuumCommand & ~bits);

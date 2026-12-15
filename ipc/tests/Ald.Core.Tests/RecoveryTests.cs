@@ -60,10 +60,10 @@ public class RecoveryTests : IDisposable
     public void Checkpoint_Text_AndResumePoint()
     {
         var cp = RunCheckpoint.Start("製程", Recipe(), "", "W02", "", "", null)
-            .At(new SequencePosition(1, "ALD1", StepKind.Ald, 30, 100));
+            .At(new RunPosition(1, "ALD1", StepKind.Ald, 30, 100));
         Assert.Equal("W02 r Step 2 ALD1 cycle 30/100", cp.Text);
         Assert.Equal(new ResumeFrom(1, 30), cp.ResumePoint);
-        var gas = cp.At(new SequencePosition(2, "g", StepKind.Gas, 0, 0));
+        var gas = cp.At(new RunPosition(2, "g", StepKind.Gas, 0, 0));
         Assert.Equal(new ResumeFrom(2, 0), gas.ResumePoint);     // 非 ALD 從頭重做
     }
 

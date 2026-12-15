@@ -19,7 +19,22 @@ public sealed record OverviewModel(
     double[] MfcSetpoints,
     string[] ValveNames,
     int ValveCount,
-    double ChuckTempC, double? ChuckSpC);
+    double ChuckTempC, double? ChuckSpC,
+    WaferStage LlStage = WaferStage.Unprocessed, WaferStage PmStage = WaferStage.Unprocessed);
+
+/// <summary>晶圓處理狀態（規格書 3.5 #5，全機同一套顏色）：藍 未處理 / 紫 處理中 / 綠 完成 / 紅 中止；橘 = 位置不明；白虛線 = 無片。</summary>
+public enum WaferStage { Unprocessed, Processing, Done, Aborted }
+
+public static class WaferColors
+{
+    public static readonly IBrush Unprocessed = new SolidColorBrush(Color.Parse("#2F8FE8"));
+    public static readonly IBrush Processing = new SolidColorBrush(Color.Parse("#7B3FB5"));
+    public static readonly IBrush Done = new SolidColorBrush(Color.Parse("#1F8A3A"));
+    public static readonly IBrush Aborted = new SolidColorBrush(Color.Parse("#D23C3C"));
+    public static readonly IBrush Unknown = new SolidColorBrush(Color.Parse("#F0A030"));
+    public static IBrush For(WaferStage s) => s switch { WaferStage.Processing => Processing, WaferStage.Done => Done, WaferStage.Aborted => Aborted, _ => Unprocessed };
+    public static string Text(WaferStage s) => s switch { WaferStage.Processing => "處理中", WaferStage.Done => "完成", WaferStage.Aborted => "中止", _ => "未處理" };
+}
 
 /// <summary>
 /// 總覽：側視管路圖（2026-11-25 依使用者手繪圖 + 示意 v7）。
@@ -294,7 +309,7 @@ public sealed class OverviewView : Control
         TextM(g, "P", 180, 282, 12, Dim, align: 1);
         string llp = !s.LoadlockFresh ? "未連線" : s.LoadlockPressureUnderRange ? "< 1 Torr" : double.IsNaN(s.LoadlockPressureTorr) ? "---" : $"{s.LoadlockPressureTorr:0.0} Torr";
         Readout(g, new Rect(186, 270, 96, 26), llp, 13, s.LoadlockPressureSuspect || !s.LoadlockFresh ? Moving : null);
-        Wafer(g, new Point(150, 352), 44, m.WaferLl, false, m.LlWaferId);
+        Wafer(g, new Point(150, 352), 44, m.WaferLl, m.LlStage, m.LlWaferId);
         string z = s.ArmZ switch { LoadlockZ.Up => "Z 上", LoadlockZ.Down => "Z 下", LoadlockZ.Raising => "Z 上升中", LoadlockZ.Lowering => "Z 下降中", _ => "Z ?" };
         TextM(g, $"手臂 {s.ArmPosSteps} step　{z}", 52, 408, 11, s.ArmMoving ? Moving : Dim);
         TextM(g, s.LoadlockLidOpen ? "上蓋開" : "上蓋 關", 280, 408, 11, s.LoadlockLidOpen ? Moving : Dim, align: 1, bold: s.LoadlockLidOpen);
@@ -317,7 +332,7 @@ public sealed class OverviewView : Control
         TextM(g, "ALD Chamber", 332, 282, 16, Ink, bold: true);
         TextM(g, "P", 486, 282, 12, Dim, align: 1);
         Readout(g, new Rect(492, 270, 100, 26), conn ? Sci(s.ChamberPressureTorr) : "---", 14);
-        Wafer(g, new Point(450, 352), 46, m.WaferPm, m.Processing && m.WaferPm == true, m.PmWaferId);
+        Wafer(g, new Point(450, 352), 46, m.WaferPm, m.Processing && m.WaferPm == true ? WaferStage.Processing : m.PmStage, m.PmWaferId);
         TextM(g, $"Lift {(s.WaferLiftUp ? "上" : s.WaferLiftDown ? "下" : "中")}　Heater {(s.HeaterAtProcess ? "Process" : s.HeaterDown ? "下位" : "移動")}", 332, 408, 11, Dim);
         TextM(g, conn && !s.ChamberLidClosed ? "上蓋開" : "上蓋 關", 592, 408, 11, conn && !s.ChamberLidClosed ? Moving : Dim, align: 1, bold: conn && !s.ChamberLidClosed);
 
@@ -429,15 +444,15 @@ public sealed class OverviewView : Control
         g.DrawGeometry(fill, blocked ? AlarmPen : Outline, geo);
     }
 
-    /// <summary>晶圓圓圈：有片藍（製程中綠）寫 ID、無片白色虛線、不明橘。</summary>
-    private static void Wafer(DrawingContext g, Point c, double r, bool? state, bool processing, string id)
+    /// <summary>晶圓圓圈：顏色照處理狀態（藍 未處理 / 紫 處理中 / 綠 完成 / 紅 中止）寫 ID、無片白色虛線、不明橘。</summary>
+    private static void Wafer(DrawingContext g, Point c, double r, bool? state, WaferStage stage, string id)
     {
         switch (state)
         {
             case true:
-                g.DrawEllipse(processing ? WaferGreen : WaferBlue, Outline, c, r, r);
-                TextM(g, id.Length > 0 ? Short(id, 10) : "有片", c.X, c.Y - (id.Length > 0 ? 7 : 0), 14, Brushes.White, align: 0.5, bold: true);
-                if (id.Length > 0) TextM(g, processing ? "製程中" : "有片", c.X, c.Y + 13, 11, Brushes.White, align: 0.5);
+                g.DrawEllipse(WaferColors.For(stage), Outline, c, r, r);
+                TextM(g, id.Length > 0 ? Short(id, 10) : "有片", c.X, c.Y - 7, 14, Brushes.White, align: 0.5, bold: true);
+                TextM(g, WaferColors.Text(stage), c.X, c.Y + 13, 11, Brushes.White, align: 0.5);
                 break;
             case false:
                 g.DrawEllipse(Brushes.White, WaferDash, c, r, r);

@@ -53,7 +53,11 @@ public partial class App : Application
             _machine.Start();
 
             var recipes = Arg("--recipes", Path.Combine(AppContext.BaseDirectory, "recipes"));
-            desktop.MainWindow = new MainWindow(_machine, _alarmLog, _trend, _users, _maint, _runs, recipes);
+            var win = new MainWindow(_machine, _alarmLog, _trend, _users, _maint, _runs, recipes);
+            desktop.MainWindow = win;
+            if (Arg("--shot", "") is { Length: > 0 } shot)
+                win.ScheduleShot(shot, Arg("--tab", "") is { Length: > 0 } t ? t : null, Arg("--shot-role", "") is { Length: > 0 } r ? r : null,
+                    Arg("--shot-show", "") is { Length: > 0 } sh ? sh : null, double.TryParse(Arg("--shot-delay", "6"), out var d) ? d : 6);
             desktop.Exit += (_, _) =>
             {
                 _machine.Dispose();   // 心跳停止 → 主控板看門狗 → 全機安全狀態

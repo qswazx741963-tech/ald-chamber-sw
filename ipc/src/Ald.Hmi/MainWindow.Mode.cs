@@ -47,12 +47,16 @@ public partial class MainWindow
             recipe: true, wafer: true,
             check: r => r is null ? new() { "請選配方" } : Check(r),
             run: (r, w) => RunRecipe(r!, w)));
-        Add("批次（多片）…", () => { C<TabControl>("Tabs").SelectedItem = Tab("批次"); _status = "在批次頁排好片，按「開始批次」"; });
+        Add("批次（多片）…", () => { GoTab("批次"); _status = "在批次頁排好片，按「開始批次」"; });
         menu.Items.Add(new Separator());
         Add("PM 抽真空", () => OpenSeq("PM 抽真空", "Dry pump → 粗抽到 crossover → Turbo 到速 → 開 Turbo GV → 到 base pressure。",
             check: _ => new(), run: (_, _) => RunRecipe(ProcessRecipe.PumpOnly("抽真空"))));
         Add("PM 回填大氣", () => OpenSeq("PM 回填大氣", "關 Turbo GV → 停 Turbo → 開 Vent 回填到大氣。PM 裡有片也會回填，請確認。",
-            check: _ => new(), run: (_, _) => RunRecipe(ProcessRecipe.VentOnly("回填大氣"))));
+            check: _ => new(), run: async (_, _) =>
+            {
+                if (PmDangerous(out var why) && !await Confirm("PM 回填大氣", $"注意：{why}。\n回填後 PM 回到大氣。", danger: true, okText: "回填")) return;
+                RunRecipe(ProcessRecipe.VentOnly("回填大氣"));
+            }));
         menu.Items.Add(new Separator());
         Add("送片 LL → PM", () => OpenSeq("送片 LL → PM", "開 SV → 手臂伸入 → Wafer lift 上升接片 → 手臂退回 → 關 SV。",
             check: _ => TransferSequencer.Precheck(TransferDirection.LoadToPm, _m!.Snapshot, _wafers!).ToList(),
@@ -61,9 +65,27 @@ public partial class MainWindow
             check: _ => TransferSequencer.Precheck(TransferDirection.UnloadToLoadlock, _m!.Snapshot, _wafers!).ToList(),
             run: (_, _) => RunTransfer(TransferDirection.UnloadToLoadlock)));
         Add("Loadlock 抽氣", () => OpenSeq("Loadlock 抽氣", "SLK 抽氣序列：Loadlock 抽到可以開 SV 的壓力。",
-            check: _ => new(), run: (_, _) => Ll(LoadlockCommand.Pump)));
+            check: _ => new(), run: (_, _) => Ll(LoadlockCommand.Pump, confirm: false), usesPm: false));
         Add("Loadlock 洩壓", () => OpenSeq("Loadlock 洩壓", "SLK 洩壓序列：Loadlock 回到大氣，之後可以開蓋放片 / 取片。",
-            check: _ => new(), run: (_, _) => Ll(LoadlockCommand.Vent)));
+            check: _ => new(), run: (_, _) => Ll(LoadlockCommand.Vent, confirm: false), usesPm: false));
+        // 最近使用 3 項（規格書 3.5 #3）：選單最上面，點了一樣先跳確認視窗
+        var fixedItems = menu.Items.Cast<object>().ToList();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            if (_recentSeq.Count > 0)
+            {
+                menu.Items.Add(new MenuItem { Header = "最近使用", IsEnabled = false, FontSize = 12, FontWeight = FontWeight.Bold });
+                foreach (var (text, reopen, file) in _recentSeq)
+                {
+                    var mi = new MenuItem { Header = "  " + text, FontSize = 15, MinWidth = 240 };
+                    mi.Click += (_, _) => { reopen(); if (file is not null) C<ComboBox>("CmbSeqRecipe").SelectedItem = file; };
+                    menu.Items.Add(mi);
+                }
+                menu.Items.Add(new Separator());
+            }
+            foreach (var it in fixedItems) menu.Items.Add(it);
+        };
         C<Button>("BtnSeq").Flyout = menu;
 
         // 製程模式（PEALD / O3）：拆換硬體後由工程師在 OFFLINE 切換，走同一個確認視窗
@@ -95,17 +117,30 @@ public partial class MainWindow
             var errs = _seqCheck?.Invoke() ?? new();
             if (errs.Count > 0) { C<TextBlock>("TxtSeqErr").Text = "不能執行：\n" + string.Join("\n", errs); return; }
             C<Border>("PnlSeq").IsVisible = false;
+            if (_seqPending is { } pend)
+            {
+                var file = C<StackPanel>("PnlSeqRecipe").IsVisible ? C<ComboBox>("CmbSeqRecipe").SelectedItem as string : null;
+                var text = file is null ? pend.Title : $"{pend.Title}（{Path.GetFileNameWithoutExtension(file)}）";
+                _recentSeq.RemoveAll(x => x.Text == text);
+                _recentSeq.Insert(0, (text, pend.Reopen, file));
+                if (_recentSeq.Count > 3) _recentSeq.RemoveAt(3);
+            }
             _seqRun?.Invoke();
         };
         C<ComboBox>("CmbSeqRecipe").SelectionChanged += (_, _) => C<TextBlock>("TxtSeqErr").Text = "";
     }
 
+    private readonly List<(string Text, Action Reopen, string? File)> _recentSeq = new();
+    private (string Title, Action Reopen)? _seqPending;
+    private void RememberSeq(string title, Action reopen) => _seqPending = (title, reopen);
+
     private TabItem? Tab(string header) => C<TabControl>("Tabs").Items.OfType<TabItem>().FirstOrDefault(t => t.Header?.ToString()?.StartsWith(header) == true);
 
     /// <param name="check">開始前檢查（參數 = 選的配方，沒選配方欄位時是 null）</param>
     private void OpenSeq(string title, string desc, Func<ProcessRecipe?, List<string>> check, Action<ProcessRecipe?, string> run,
-                         bool recipe = false, bool wafer = false, bool needRunPermission = true)
+                         bool recipe = false, bool wafer = false, bool needRunPermission = true, bool usesPm = true)
     {
+        RememberSeq(title, () => OpenSeq(title, desc, check, run, recipe, wafer, needRunPermission, usesPm));
         if (_m is null || _wafers is null) return;
         C<TextBlock>("TxtSeqTitle").Text = title;
         C<TextBlock>("TxtSeqDesc").Text = desc;
@@ -134,6 +169,7 @@ public partial class MainWindow
             var e = new List<string>();
             if (needRunPermission && !Can(Permission.RunRecipe)) e.Add("需要操作員以上登入");
             if (Busy) e.Add("已有流程在執行");
+            if (usesPm && needRunPermission && _chamber?.State.PmMaintenance == true) e.Add($"PM 在維修中（{_chamber.State.Reason}），請先結束維修");
             var r = Load();
             e.AddRange(check(r));
             return e.Distinct().ToList();
@@ -149,12 +185,18 @@ public partial class MainWindow
         C<Border>("PnlSeq").IsVisible = true;
     }
 
-    private void ToggleMode()
+    private async void ToggleMode()
     {
         if (_m is null) return;
+        bool toOnline = _mode == ControlMode.Offline;
+        if (!await Confirm(toOnline ? "Go Online" : "Go Offline", toOnline
+                ? "切到 ONLINE（生產模式）：只能從 Sequence 執行流程，手動 / 改配方 / 晶圓位置 / 保養會鎖住。"
+                : "切回 OFFLINE（工程模式）：可以手動操作與編輯。")) return;
         if (_mode == ControlMode.Offline)
         {
             var e = ControlModes.GoOnlineProblems(_role, _m.Snapshot, _m.Alarms.AnyAlarm, _wafers?.Loadlock, _wafers?.Pm, HeaterMismatch, Busy);
+            if (_chamber?.State.PmMaintenance == true) e.Add($"PM 在維修中（{_chamber.State.Reason}）");
+            if (_ckpt is not null && !_ckptRunning) e.Add("上次製程中斷還沒處理（按上方黃條「一鍵復原」）");
             if (e.Count > 0) { Refuse("不能切 ONLINE", e); return; }
             _mode = ControlMode.Online;
         }

@@ -21,6 +21,11 @@ public sealed class AutoRunJob
     public string Phase { get; private set; } = "";
     public string Step { get; private set; } = "";
     public event Action<SequencerProgress>? Progress;
+    /// <summary>製程段的位置（步驟索引換算回整份配方），寫中斷點檔用。</summary>
+    public event Action<RunPosition>? Position;
+    private int _offset;
+    /// <summary>目前製程段位置（整份配方的索引）；不在製程段 = null。</summary>
+    public RunPosition? Current => _proc?.Current is { } c ? c with { Step = c.Step + _offset } : null;
 
     public AutoRunJob(IMachine machine, WaferMap map, TransferConfig transfer, bool loadlockZEnabled, TimeSpan? poll = null)
     {
@@ -80,7 +85,7 @@ public sealed class AutoRunJob
                 && !await _m.LoadlockAsync(LoadlockCommand.RoughOff, 0, TimeSpan.FromSeconds(_xferCfg.LoadlockStepTimeoutS), token))
                 throw new AutoRunException($"關 Loadlock 粗抽閥失敗：{_m.LastLoadlockError}");
             int pumpN = r.LeadingPumpSteps, ventN = Math.Min(r.TrailingVentSteps, r.Steps.Count - pumpN);
-            if (pumpN > 0) await Sub(r.Slice(0, pumpN, "（抽真空）"), token);
+            if (pumpN > 0) await Sub(r.Slice(0, pumpN, "（抽真空）"), token, 0);
 
             // 2. 送片
             Phase = "2/5 送片";
@@ -89,7 +94,7 @@ public sealed class AutoRunJob
             // 3. 製程（不 vent；已在真空就不再抽）
             Phase = "3/5 製程";
             int midN = r.Steps.Count - pumpN - ventN;
-            if (midN > 0) await Sub(r.Slice(pumpN, midN), token);
+            if (midN > 0) await Sub(r.Slice(pumpN, midN), token, pumpN);
 
             // 4. 取片
             Phase = "4/5 取片";
@@ -97,7 +102,7 @@ public sealed class AutoRunJob
 
             // 5. 回填（配方要求時）
             Phase = "5/5 收尾";
-            if (ventN > 0) await Sub(r.Slice(r.Steps.Count - ventN, ventN, "（回填）"), token);
+            if (ventN > 0) await Sub(r.Slice(r.Steps.Count - ventN, ventN, "（回填）"), token, r.Steps.Count - ventN);
             Phase = "";
             Report(SequencerState.Done, "完成", "", r.Name);
         }
@@ -108,10 +113,12 @@ public sealed class AutoRunJob
         return State;
     }
 
-    private async Task Sub(ProcessRecipe r, CancellationToken ct)
+    private async Task Sub(ProcessRecipe r, CancellationToken ct, int offset)
     {
+        _offset = offset;
         _proc = new ProcessSequencer(_m, _poll);
         _proc.Progress += Forward;
+        _proc.Position += p => Position?.Invoke(p with { Step = p.Step + offset });
         var st = await _proc.RunAsync(r, ct);
         ct.ThrowIfCancellationRequested();
         if (st == SequencerState.Aborted) throw new OperationCanceledException();
