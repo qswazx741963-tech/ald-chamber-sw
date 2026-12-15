@@ -77,7 +77,7 @@ public static class ProcessModes
     public static List<string> RunProblems(ProcessModeState state, ProcessRecipe r, MachineSnapshot s, ProcessHwConfig hw)
     {
         var e = new List<string>();
-        if (r.AldSegments.Count == 0) return e;
+        if (!r.AldSegments.Any()) return e;
         if (state.Mode is not { } mode)
         {
             e.Add("製程模式未設定（請工程師在 OFFLINE 選 PEALD / O3）" + (state.Note.Length > 0 ? $"：{state.Note}" : ""));

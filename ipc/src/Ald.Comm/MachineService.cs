@@ -13,7 +13,7 @@ namespace Ald.Comm;
 /// </summary>
 public sealed class MachineService : IMachine, IDisposable
 {
-    private readonly MachineConfig _cfg;
+    private volatile MachineConfig _cfg;
     private readonly MainBoardLink _link;
     private readonly object _cmdLock = new();
     private volatile MachineSnapshot _snap = new() { SafeState = true };
@@ -21,6 +21,14 @@ public sealed class MachineService : IMachine, IDisposable
     private ushort _procDo, _heaterEnable, _motDo;
 
     public MachineConfig Config => _cfg;
+
+    /// <summary>人機改 MFC 規格（2026-11-25）：換掉 config 的 MFC 段，之後的換算（設定值、讀值、ALD 切換）都用新滿刻度。</summary>
+    public void UpdateMfcSpecs(IReadOnlyList<MfcChannelConfig> channels)
+    {
+        var e = MfcSpecs.Validate(channels).ToList();
+        if (e.Count > 0) throw new ArgumentException(string.Join("；", e));
+        _cfg = _cfg with { Mfc = _cfg.Mfc with { Channels = channels.ToList() } };
+    }
     public LoadlockService Loadlock { get; }
     public AlarmManager Alarms { get; }
     /// <summary>目前製程模式（PEALD / O3），存在 config process.modePath。</summary>
@@ -97,7 +105,8 @@ public sealed class MachineService : IMachine, IDisposable
             (ushort)(il.ArmSafePosSteps >> 16), (ushort)il.ArmSafePosSteps,
             (ushort)il.SvOpenMode,
             (ushort)Math.Round(il.SvBelowTorr * 1000),
-            (ushort)Math.Round(il.LoadlockJumpTorr * 1000));
+            (ushort)Math.Round(il.LoadlockJumpTorr * 1000),
+            (ushort)Math.Clamp(il.ForelineOffMaxS, 5, 600));
         var pm = _cfg.Gauges.Find(_cfg.Gauges.PmInterlockGauge)!;
         WriteGauge(link, MainBoard.Holding.PmGaugeModel, pm);
         WriteGauge(link, MainBoard.Holding.LlGaugeModel, _cfg.Gauges.LoadlockGauge);
@@ -206,6 +215,10 @@ public sealed class MachineService : IMachine, IDisposable
         }
     }
 
+    private readonly double[] _mfcSp = new double[8];
+    /// <summary>IPC 最後下給各 MFC 的設定值（config 單位；總覽顯示用）。ALD 執行中製程板依子步驟切換的值不會反映在這裡。</summary>
+    public double[] MfcSetpoints { get { lock (_cmdLock) return (double[])_mfcSp.Clone(); } }
+
     public void SetMfc(int ch, double value, bool upstreamValve)
     {
         if (ch is < 0 or > 7) throw new ArgumentOutOfRangeException(nameof(ch));
@@ -215,8 +228,20 @@ public sealed class MachineService : IMachine, IDisposable
         lock (_cmdLock)
         {
             _link.Write((ushort)(ProcessBoard.Holding.MfcSp + ch), raw);
+            _mfcSp[ch] = value;
             int bit = 7 + ch;   // MFC_UP_V1 = bit 7
             var d = upstreamValve ? (ushort)(_procDo | 1 << bit) : (ushort)(_procDo & ~(1 << bit));
+            _link.Write(ProcessBoard.Holding.DoCmd, d);
+            _procDo = d;
+        }
+    }
+
+    public void SetAldPurge(bool open)
+    {
+        lock (_cmdLock)
+        {
+            const int bit = 15;   // ALD_PURGE_V
+            var d = open ? (ushort)(_procDo | 1 << bit) : (ushort)(_procDo & ~(1 << bit));
             _link.Write(ProcessBoard.Holding.DoCmd, d);
             _procDo = d;
         }

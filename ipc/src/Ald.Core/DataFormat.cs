@@ -17,8 +17,9 @@ public static class DataFormat
 {
     public const string Field = "schemaVersion";
 
-    /// <summary>配方：1 = 單一 "ald"（舊）/ 無版本欄位；2 = 多段 "segments" + 版本欄位；3 = 加 "processType"（PEALD / O3）。</summary>
-    public const int Recipe = 3;
+    /// <summary>配方：1 = 單一 "ald"（舊）/ 無版本欄位；2 = 多段 "segments" + 版本欄位；3 = 加 "processType"（PEALD / O3）；
+    /// 4 = 步驟清單 "steps"（抽真空 / 確認溫度 / 通氣 / ALD / 回填，2026-11-24 人機配方表改版）。</summary>
+    public const int Recipe = 4;
     public const int MachineConfig = 1;
     public const int WaferMap = 1;
     public const int HeaterPreset = 1;

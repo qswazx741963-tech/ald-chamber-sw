@@ -19,7 +19,7 @@
 
 | 檔案 | 位置（IPC） | 目前版本 | 版本歷史 |
 | --- | --- | --- | --- |
-| 配方 | `/var/lib/ald/recipes/*.json` | 3 | 1：單一 `ald` 區塊（無版本欄位）→ 2：多段 `segments` → 3：加 `processType`（`Peald` / `O3`，舊檔依有無 O3 判斷補上） |
+| 配方 | `/var/lib/ald/recipes/*.json` | 4 | 1：單一 `ald` 區塊（無版本欄位）→ 2：多段 `segments` → 3：加 `processType`（`Peald` / `O3`，舊檔依有無 O3 判斷補上）→ 4：步驟清單 `steps`（抽真空 / 確認溫度 / 通氣 / ALD / 回填；舊檔讀入時自動轉換） |
 | 機台設定 machine.json | `/etc/ald/machine.json` | 1 | |
 | 晶圓位置 wafer.json | `/var/lib/ald/wafer.json` | 1 | |
 | 加熱常駐設定 heaters.json | `/var/lib/ald/heaters.json` | 1 | |

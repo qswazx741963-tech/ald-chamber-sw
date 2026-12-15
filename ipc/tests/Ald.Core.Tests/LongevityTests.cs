@@ -41,7 +41,7 @@ public sealed class LongevityTests : IDisposable
             """;
         var r = RecipeFile.Parse(legacy);
         Assert.Equal(DataFormat.Recipe, r.SchemaVersion);
-        Assert.Single(r.Segments);
+        Assert.Single(r.AldSegments);
         var json = RecipeFile.ToJson(r);
         Assert.StartsWith($"{{\n  \"schemaVersion\": {DataFormat.Recipe},", json.Replace("\r", ""));
         Assert.Equal(json, RecipeFile.ToJson(RecipeFile.Parse(json)));

@@ -13,13 +13,13 @@ public class ProcessModeTests
     private static ProcessRecipe Peald() => new()
     {
         Name = "peald", ProcessType = ProcessMode.Peald,
-        Segments = [new AldRecipe { Cycles = 1, Steps = { new AldStep("A", 1, 20) { Rf1W = 100 } } }],
+        Steps = [ProcessStep.NewAld(new AldRecipe { Cycles = 1, Steps = { new AldStep("A", 1, 20) { Rf1W = 100 } } })],
     };
 
     private static ProcessRecipe O3() => new()
     {
         Name = "o3", ProcessType = ProcessMode.O3,
-        Segments = [new AldRecipe { Cycles = 1, O3SetPct = 50, Steps = { new AldStep("O3", 1, 20) } }],
+        Steps = [ProcessStep.NewAld(new AldRecipe { Cycles = 1, O3SetPct = 50, Steps = { new AldStep("O3", 1, 20) } })],
     };
 
     [Theory]
@@ -113,7 +113,7 @@ public class ProcessModeTests
     [Fact]
     public void HelperSequences_WithoutAld_RunInAnyMode()
     {
-        foreach (var r in new[] { new ProcessRecipe { Name = "抽真空" }, new ProcessRecipe { Name = "回填", PumpDown = false, VentAfter = true } })
+        foreach (var r in new[] { ProcessRecipe.PumpOnly("抽真空"), ProcessRecipe.VentOnly("回填") })
         {
             Assert.Empty(ProcessModes.RunProblems(State(ProcessMode.O3), r, Snap(ProcessKit.O3), Hw));
             Assert.Empty(ProcessModes.RunProblems(State(null), r, Snap(ProcessKit.None), Hw));
@@ -179,7 +179,7 @@ public class ProcessModeTests
         var m = FakeMachine.Hot();
         m.ModeCheck = _ => ["配方是 O3 製程，機台目前是 PEALD 模式"];
         var seq = new ProcessSequencer(m, TimeSpan.FromMilliseconds(1));
-        var st = await seq.RunAsync(new ProcessRecipe { Name = "x", PumpDown = false });
+        var st = await seq.RunAsync(ProcessRecipe.Of("x", ProcessStep.NewGas(new double?[8], 1)));
         Assert.Equal(SequencerState.Failed, st);
         Assert.Null(m.Downloaded);
     }

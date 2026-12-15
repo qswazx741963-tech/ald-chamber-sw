@@ -23,6 +23,7 @@ public partial class MainWindow
     };
     private readonly CheckBox[] _vacChk = new CheckBox[VacItems.Length];
     private readonly CheckBox[] _aldChk = new CheckBox[7];
+    private CheckBox? _purgeChk;
 
     /// <summary>同步命令：成功寫狀態列 + 操作記錄；被拒（超上限、互鎖）顯示原因。</summary>
     private void Cmd(string what, Action act)
@@ -63,8 +64,17 @@ public partial class MainWindow
                 Cmd($"ALD V{b + 1} {(cb.IsChecked == true ? "開" : "關")}", () => _m.SetAldValves(mask));
             };
             _aldChk[i] = cb;
+            cb.IsVisible = i < (_m?.Config.Process.AldValveCount ?? 7);   // 沒裝的閥不顯示
             ald.Children.Add(cb);
         }
+        _purgeChk = new CheckBox { Content = "ALD VALVE PURGE", Margin = new(0, 0, 12, 0) };
+        _purgeChk.Click += (_, _) =>
+        {
+            if (_m is null) return;
+            bool on = _purgeChk.IsChecked == true;
+            Cmd($"ALD VALVE PURGE {(on ? "開" : "關")}", () => _m.SetAldPurge(on));
+        };
+        ald.Children.Add(_purgeChk);
         C<Button>("BtnAldAllOff").Click += (_, _) => { if (_m is not null) Cmd("ALD 閥全關", () => _m.SetAldValves(0)); };
 
         if (_m is null) return;
@@ -74,13 +84,13 @@ public partial class MainWindow
 
         // MFC
         var cmbM = C<ComboBox>("CmbMfc");
-        cmbM.ItemsSource = cfg.Mfc.Channels.Select((c, i) => $"{i + 1} {c.Name}（{c.Use}）").ToList();
+        RefreshManualMfcList();
         cmbM.SelectionChanged += (_, _) =>
         {
             int ch = cmbM.SelectedIndex;
             if (ch < 0) return;
-            C<NumericUpDown>("NumMfc").Maximum = (decimal)cfg.Mfc.Channels[ch].FullScale;
-            C<TextBlock>("TxtMfcUnit").Text = $"設定 {cfg.Mfc.Channels[ch].Unit}";
+            C<NumericUpDown>("NumMfc").Maximum = (decimal)_m.Config.Mfc.Channels[ch].FullScale;
+            C<TextBlock>("TxtMfcUnit").Text = $"設定 {_m.Config.Mfc.Channels[ch].Unit}";
         };
         cmbM.SelectedIndex = 1;
         C<Button>("BtnMfcApply").Click += (_, _) =>
@@ -88,7 +98,7 @@ public partial class MainWindow
             int ch = cmbM.SelectedIndex;
             double v = (double)(C<NumericUpDown>("NumMfc").Value ?? 0);
             bool up = C<CheckBox>("ChkMfcUp").IsChecked == true;
-            Cmd($"MFC {ch + 1} → {v:0.0} {cfg.Mfc.Channels[ch].Unit}{(up ? "，開上游閥" : "")}", () => _m.SetMfc(ch, v, up));
+            Cmd($"MFC {ch + 1} → {v:0.0} {_m.Config.Mfc.Channels[ch].Unit}{(up ? "，開上游閥" : "")}", () => _m.SetMfc(ch, v, up));
         };
         C<Button>("BtnMfcOff").Click += (_, _) => { int ch = cmbM.SelectedIndex; Cmd($"MFC {ch + 1} 關", () => _m.SetMfc(ch, 0, false)); };
         C<Button>("BtnMfcAllOff").Click += (_, _) => Cmd("MFC 全部關閉", () => { for (int i = 0; i < 8; i++) _m.SetMfc(i, 0, false); });
@@ -118,6 +128,16 @@ public partial class MainWindow
 
     private bool ManualLocked(MachineSnapshot s) => !s.Connected || Busy || !Can(Permission.ManualControl);
 
+    /// <summary>手動頁 MFC 下拉選單（MFC 規格改過要重新整理，選的通道不變）。</summary>
+    private void RefreshManualMfcList()
+    {
+        if (_m is null) return;
+        var cmb = C<ComboBox>("CmbMfc");
+        int sel = cmb.SelectedIndex;
+        cmb.ItemsSource = _m.Config.Mfc.Channels.Select((c, i) => $"{i + 1} {c.Name}（{c.Use}）").ToList();
+        if (sel >= 0) cmb.SelectedIndex = sel;
+    }
+
     private void RenderManual(MachineSnapshot s)
     {
         if (_m is null) return;
@@ -142,6 +162,7 @@ public partial class MainWindow
         C<TextBlock>("TxtVacFb").Text = fb.ToString();
 
         for (int i = 0; i < 7; i++) _aldChk[i].IsChecked = (s.AldValves >> i & 1) != 0;
+        if (_purgeChk is not null) _purgeChk.IsChecked = s.AldPurgeOpen;
 
         int m = C<ComboBox>("CmbMfc").SelectedIndex;
         if (m >= 0)
