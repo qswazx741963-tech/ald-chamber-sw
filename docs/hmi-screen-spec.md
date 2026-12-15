@@ -155,7 +155,7 @@
 | 區域 | 顯示內容 |
 | --- | --- |
 | 中間 | Loadlock ─ Slit Valve ─ ALD Chamber 並排；晶圓圓圈（有片藍寫 ID、製程中綠、無片白虛線、不明橘）；傳片時顯示「傳片中」 |
-| 上方 | ALD 閥組 AV1\~AVn（n = config process.aldValveCount，目前 6）、ALD VALVE PURGE 閥、RF 方塊 |
+| 上方 | ALD 閥組 AV1\~AVn（n = config process.aldValveCount，可設 1~7，程式預設 7，本機設 6；沒裝的閥不顯示）、ALD VALVE PURGE 閥、RF 方塊 |
 | 右上 | MFC 8 路表：上游閥、名稱、實際、設定、單位 |
 | 下方 | LL 粗抽、LL Vent、Chamber Vent、Chamber 粗抽（Vent 共用 VENT N2，粗抽與 Turbo 前級共用同一台 Dry pump） |
 | 右側 | Turbo Iso Valve、Turbo（ON/OFF、轉速，規格未到先顯示 ----）、前級閥、Dry pump |
@@ -168,8 +168,8 @@
 | 點哪裡 | 顯示 | 按鈕 | 需要 |
 | --- | --- | --- | --- |
 | ALD 閥 AVn | 開關狀態、是否 ALD 執行中、PURGE 狀態 | 開、關、ALD 閥全關；改名稱 | 開關：手動權限；改名稱：工程師 + OFFLINE + 無流程 |
-| ALD VALVE PURGE | 開關狀態與用途說明 | 開、關 | 手動權限 |
-| RF | ON/OFF、電源線 / Match 線是否接上 | 目前無（等 RF 通訊確認） | - |
+| ALD VALVE PURGE | 開關狀態與用途說明（製程板 DO 15 獨立輸出 ALD_PURGE_V，不是安全狀態用的 PURGE_VALVES 遮罩） | 開、關 | 手動權限 |
+| RF | RF 通訊接上前狀態一律顯示 ----（不能顯示 OFF，目前程式沒有實際 RF 回饋）；電源線 / Match 線是否接上 | 目前無（等 RF 通訊確認） | - |
 | MFC n | 實際值、% FS、上游閥、滿刻度 | 設定值輸入、同時開上游閥、套用、關 | 手動權限 |
 | 真空閥 / 泵 | 命令與實際狀態、互鎖擋下、PM / Foreline 壓力 | 開 / 關（泵為啟動 / 停止） | 手動權限 |
 | PM | 晶圓、Lift、Heater module 位置、壓力 | Lift 上升 / 下降、Heater 到 Process、Heater 原點復歸、到加熱頁、到手動頁 | 手動權限（跳頁不鎖） |
