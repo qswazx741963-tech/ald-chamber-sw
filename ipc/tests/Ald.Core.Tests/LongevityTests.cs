@@ -129,6 +129,24 @@ public sealed class LongevityTests : IDisposable
     }
 
     [Fact]
+    public void Database_WithNewerFileFormat_IsRejectedBeforeAnyChange()
+    {
+        using (var c = new SqliteConnection($"Data Source={_db}"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = $"PRAGMA user_version = {Db.FileFormat + 1};";
+            cmd.ExecuteNonQuery();
+        }
+        SqliteConnection.ClearAllPools();
+        Assert.Throws<InvalidDataException>(() => new AlarmLog(_db));
+        SqliteConnection.ClearAllPools();
+        using var raw = new SqliteConnection($"Data Source={_db}");
+        raw.Open();
+        Assert.Equal(0L, Scalar(raw, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'schema_info'"));
+    }
+
+    [Fact]
     public void AllStores_ShareOneFile_AndMigrateIndependently()
     {
         using (new AlarmLog(_db))
