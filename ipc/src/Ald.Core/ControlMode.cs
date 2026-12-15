@@ -15,6 +15,7 @@ public static class ControlModes
     public static readonly Permission[] OfflineOnly =
     {
         Permission.ManualControl, Permission.Loadlock, Permission.EditRecipe, Permission.EditWaferMap, Permission.Maintenance,
+        Permission.SwitchProcessMode,
     };
 
     public static bool Allowed(ControlMode mode, Permission p) => mode == ControlMode.Offline || !OfflineOnly.Contains(p);

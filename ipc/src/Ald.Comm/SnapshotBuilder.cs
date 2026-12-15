@@ -54,7 +54,7 @@ public static class SnapshotBuilder
             Tower = (TowerLamp)m[MainBoard.Input.DoOut],
             ChamberPressureTorr = pm == Unknown32 ? double.NaN : pm / 1000.0,
             ChamberGaugeStatus = gst,
-            RfOn = false,   // TODO 鎧泰 RF 協議確認後改讀 RF 實際狀態
+            RfOn = false,   // TODO 鎧泰 RF 協議確認後改讀 RF 實際狀態，同時設 RfStatusKnown = true
         };
     }
 
@@ -107,6 +107,7 @@ public static class SnapshotBuilder
         {
             Rf1PowerCableOk = di.HasFlag(ProcessBoard.Input.DiBits.Rf1PowerCableOk),
             Rf1MatchCableOk = di.HasFlag(ProcessBoard.Input.DiBits.Rf1MatchCableOk),
+            Kit = ProcessModes.KitFromBits(di.HasFlag(ProcessBoard.Input.DiBits.KitId0), di.HasFlag(ProcessBoard.Input.DiBits.KitId1)),
             AldRunning = running,
             AldValves = (ushort)(fb & 0x7F),
             MfcUpstreamValves = (ushort)(fb >> 7),

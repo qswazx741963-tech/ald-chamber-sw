@@ -51,6 +51,10 @@ public partial class MainWindow
     private string[] HeaterNames => _m?.Config.Heaters.Channels.Select(h => h.Name).ToArray() ?? Enumerable.Range(1, 16).Select(i => $"#{i}").ToArray();
     private ProcessHwConfig Hw => _m?.Config.Process ?? new ProcessHwConfig();
 
+    /// <summary>配方編輯頁目前選的製程類型。</summary>
+    private ProcessMode RecipeType => C<ComboBox>("CmbRType").SelectedIndex is var i && i >= 0 && i < ProcessModes.All.Length
+        ? ProcessModes.All[i] : ProcessMode.Peald;
+
     private void WireRecipe()
     {
         _valveNames = ValveNames.Load(Hw.ValveNamesPath, Hw.AldValveNames);
@@ -93,6 +97,11 @@ public partial class MainWindow
             RebuildHeat();
             Dirty();
         };
+
+        // 製程類型：PEALD 顯示 RF 欄、O3 顯示 O3 %（另一種的欄位隱藏，存檔檢查也會擋）
+        var type = C<ComboBox>("CmbRType");
+        type.ItemsSource = ProcessModes.All.Select(m => ProcessModes.Text(m)).ToList();
+        type.SelectionChanged += (_, _) => { if (_filling) return; RebuildSegs(); Dirty(); };
 
         // 段
         C<TextBox>("TxtRSegName").TextChanged += (_, _) => SegEdit(s => s.Name = (C<TextBox>("TxtRSegName").Text ?? "").Trim());
@@ -165,6 +174,7 @@ public partial class MainWindow
             _recipe = new ProcessRecipe
             {
                 Name = "新配方",
+                ProcessType = _m?.ProcessMode.State.Mode ?? ProcessMode.Peald,
                 Segments = [new AldRecipe { Name = "段 1", Cycles = 100, Steps = { new("Precursor A", 1, 20), new("Purge", 2, 5000), new("Precursor B", 4, 20), new("Purge", 2, 5000) } }],
             };
             _recipePath = null;
@@ -246,6 +256,7 @@ public partial class MainWindow
         {
             C<TextBox>("TxtRName").Text = r.Name;
             C<TextBox>("TxtRDesc").Text = r.Description;
+            C<ComboBox>("CmbRType").SelectedIndex = Array.IndexOf(ProcessModes.All, r.ProcessType ?? ProcessModes.Infer(r));
             C<CheckBox>("ChkRPump").IsChecked = r.PumpDown;
             C<CheckBox>("ChkRVent").IsChecked = r.VentAfter;
             C<TextBox>("TxtRBase").Text = r.BaseTorr.ToString("G3", CultureInfo.InvariantCulture);
@@ -297,6 +308,7 @@ public partial class MainWindow
             {
                 Name = name,
                 Description = (C<TextBox>("TxtRDesc").Text ?? "").Trim(),
+                ProcessType = RecipeType,
                 PumpDown = C<CheckBox>("ChkRPump").IsChecked == true,
                 VentAfter = C<CheckBox>("ChkRVent").IsChecked == true,
                 BaseTorr = Torr("TxtRBase", "Base pressure"),
@@ -352,9 +364,9 @@ public partial class MainWindow
                 if (s.Rf1W > cfg.Process.Rf1MaxW) e.Add($"{at} 第 {k + 1} 步 RF1 {s.Rf1W:0} W 超過上限 {cfg.Process.Rf1MaxW:0} W");
                 if (s.Rf2W > cfg.Process.Rf2MaxW) e.Add($"{at} 第 {k + 1} 步 RF2 {s.Rf2W:0} W 超過上限 {cfg.Process.Rf2MaxW:0} W");
             }
-            if (segs[g].UsesRf && !cfg.Process.RfReady) e.Add($"{at} 有 RF 步驟：RF 控制還沒接上（硬體確認後才能執行，可以先存檔）");
-            if (segs[g].O3SetPct > 0 && !cfg.Process.O3Ready) e.Add($"{at} 有用 O3：O3 產生器控制還沒接上（硬體確認後才能執行，可以先存檔）");
         }
+        // 製程模式三方一致（模式設定、KIT_ID、配方 processType）＋ RF / O3 控制是否已接上
+        e.AddRange(_m.ProcessModeProblems(r));
         return e;
     }
 
@@ -502,6 +514,9 @@ public partial class MainWindow
             C<NumericUpDown>("NumRCycles").Value = s.Cycles;
             C<NumericUpDown>("NumRO3").Value = (decimal)s.O3SetPct;
         }
+        bool o3 = RecipeType == ProcessMode.O3;
+        C<TextBlock>("TxtRO3Label").IsVisible = o3;
+        C<NumericUpDown>("NumRO3").IsVisible = o3;
         _filling = was;
         RebuildSteps();
     }
@@ -549,7 +564,8 @@ public partial class MainWindow
         g.Children.Clear();
         g.RowDefinitions.Clear();
         g.ColumnDefinitions.Clear();
-        bool rf1 = Hw.Rf1MaxW > 0, rf2 = Hw.Rf2MaxW > 0;
+        bool peald = RecipeType == ProcessMode.Peald;
+        bool rf1 = peald && Hw.Rf1MaxW > 0, rf2 = peald && Hw.Rf2MaxW > 0;
         // # | 名稱 | V1..V7 | 時間 | MFC | RF1 | RF2 | 操作
         g.ColumnDefinitions.Add(new ColumnDefinition(28, GridUnitType.Pixel));
         g.ColumnDefinitions.Add(new ColumnDefinition(124, GridUnitType.Pixel));

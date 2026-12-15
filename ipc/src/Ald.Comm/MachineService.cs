@@ -23,6 +23,8 @@ public sealed class MachineService : IMachine, IDisposable
     public MachineConfig Config => _cfg;
     public LoadlockService Loadlock { get; }
     public AlarmManager Alarms { get; }
+    /// <summary>目前製程模式（PEALD / O3），存在 config process.modePath。</summary>
+    public ProcessModeStore ProcessMode { get; }
     public MachineSnapshot Snapshot => _snap;
     public VacuumOutputs VacuumCommand { get { lock (_cmdLock) return _vac; } }
 
@@ -35,7 +37,9 @@ public sealed class MachineService : IMachine, IDisposable
     {
         _cfg = cfg;
         AlarmManager.ExpectedMapVersion = RegisterMap.MapVersion;
-        Interlocks.Settings = cfg.ToInterlockSettings();
+        ProcessMode = ProcessModeStore.Load(cfg.Process.ModePath, cfg.Process.DefaultMode);
+        Interlocks.Settings = cfg.ToInterlockSettings() with { ProcessMode = ProcessMode.State.Mode };
+        ProcessMode.Changed += st => Interlocks.Settings = Interlocks.Settings with { ProcessMode = st.Mode };
         var slots = cfg.Slots.Select(s => new SlotImage
         {
             Slot = s.Slot,
@@ -58,6 +62,9 @@ public sealed class MachineService : IMachine, IDisposable
         MotionBoard.Slot => MotionBoard.Input.Size,
         _ => throw new ArgumentOutOfRangeException(nameof(slot)),
     };
+
+    public IReadOnlyList<string> ProcessModeProblems(ProcessRecipe recipe)
+        => ProcessModes.RunProblems(ProcessMode.State, recipe, _snap, _cfg.Process);
 
     public void Start() => _link.Start(TimeSpan.FromMilliseconds(_cfg.MainBoard.PollMs));
 

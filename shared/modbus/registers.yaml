@@ -195,11 +195,12 @@ boards:
     slot: 1
     board_type: PROCESS
     prefix: PROC
-    desc: 製程控制（ALD 閥 ×7、MFC 上游閥 ×8、MFC / 壓力控制器 ×8、腔體壓力計、RF 線檢知）
+    desc: 製程控制（ALD 閥 ×7、MFC 上游閥 ×8、MFC / 壓力控制器 ×8、腔體壓力計、RF 線檢知、製程模組 KIT_ID）
     input:
       - name: DI
         addr: 10
-        bits: [RF1_POWER_CABLE_OK, RF1_MATCH_CABLE_OK]
+        bits: [RF1_POWER_CABLE_OK, RF1_MATCH_CABLE_OK, KIT_ID0, KIT_ID1]
+        desc: "KIT_ID0/1 = PM 上製程模組的編碼插頭（2026-12-15）：01 PEALD、10 O3、00 未裝或斷線、11 錯誤。IPC 跟製程模式設定比對，不一致就不給跑配方"
       - name: DO_FB
         addr: 20
         bits: [ALD_V1, ALD_V2, ALD_V3, ALD_V4, ALD_V5, ALD_V6, ALD_V7,

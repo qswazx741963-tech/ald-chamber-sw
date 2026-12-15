@@ -44,8 +44,12 @@ public sealed record MachineSnapshot
     // 槽 1 製程板
     public bool Rf1PowerCableOk { get; init; }
     public bool Rf1MatchCableOk { get; init; }
+    /// <summary>PM 上裝的製程模組（DI KIT_ID0/1，見 ProcessModes.KitFromBits）。</summary>
+    public ProcessKit Kit { get; init; }
     public bool AldRunning { get; init; }
     public bool RfOn { get; init; }
+    /// <summary>RfOn 是讀 RF 電源實際回報來的（鎧泰協議接上前為 false = RfOn 不可信）。</summary>
+    public bool RfStatusKnown { get; init; }
     public ushort AldValves { get; init; }                     // ALD_V1~7 實際輸出（bit0 = V1）
     public ushort MfcUpstreamValves { get; init; }             // MFC_UP_V1~8（bit0 = V1）
     public double[] MfcPct { get; init; } = Filled(8, double.NaN);    // % 滿刻度

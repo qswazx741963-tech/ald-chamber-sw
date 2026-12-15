@@ -27,9 +27,16 @@ public static class Db
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var db = new SqliteConnection($"Data Source={path}");
         db.Open();
+        var file = Scalar(db, "PRAGMA user_version");
+        if (file > FileFormat)
+        {
+            db.Dispose();
+            throw new InvalidDataException(
+                $"資料庫 {Path.GetFileName(path)} 是第 {file} 版檔案格式，比這版程式（第 {FileFormat} 版）新；請改用較新版程式（檔案未被修改）。");
+        }
         Exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");   // 斷電時資料庫不會壞
         Exec(db, "CREATE TABLE IF NOT EXISTS schema_info (component TEXT PRIMARY KEY, version INTEGER NOT NULL, updated TEXT NOT NULL);");
-        if (Scalar(db, "PRAGMA user_version") < FileFormat) Exec(db, $"PRAGMA user_version = {FileFormat};");
+        if (file < FileFormat) Exec(db, $"PRAGMA user_version = {FileFormat};");
         return db;
     }
 

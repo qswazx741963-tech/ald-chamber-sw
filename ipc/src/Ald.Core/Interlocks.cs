@@ -61,6 +61,8 @@ public static class Interlocks
         return action switch
         {
             // ---- PM-01~03：PM 製程 / RF / vent 前，SV 必須確定關閉、手臂在外面
+            MachineAction.RfOn when cfg.ProcessMode != ProcessMode.Peald
+                => InterlockResult.Deny($"目前是 {ProcessModes.Text(cfg.ProcessMode)} 模式，RF 只能在 PEALD 模式開"),
             MachineAction.RfOn when !(s.ChamberLidClosed && s.LidCoverClosed)
                 => InterlockResult.Deny("Chamber lid / Lid cover 未關"),
             MachineAction.RfOn when !(s.Rf1PowerCableOk && s.Rf1MatchCableOk)
@@ -185,5 +187,6 @@ public sealed record InterlockSettings
     public double SvMaxDiffTorr { get; init; } = 0.050;
     /// <summary>SLK Z 軸是否啟用。之後取消 Z 軸時設 false。</summary>
     public bool LoadlockZEnabled { get; init; } = true;
-
+    /// <summary>目前製程模式（MachineService 切換時更新）。RF 只能在 PEALD 模式開。</summary>
+    public ProcessMode? ProcessMode { get; init; } = Ald.Core.ProcessMode.Peald;
 }
