@@ -19,6 +19,8 @@ public sealed record ProcessRecipe
     public int Revision { get; init; }
     public string ModifiedBy { get; init; } = "";
     public DateTime? ModifiedAt { get; init; }
+    /// <summary>製程類型（PEALD / O3）：必須跟機台目前的製程模式相同才能跑（見 ProcessModes）。舊檔讀進來時依內容判斷補上。</summary>
+    public ProcessMode? ProcessType { get; init; }
 
     public bool PumpDown { get; init; } = true;
     /// <summary>粗抽到這個壓力後切 Turbo。</summary>
@@ -70,6 +72,8 @@ public sealed record ProcessRecipe
         var segs = AldSegments;
         for (int i = 0; i < segs.Count; i++)
             foreach (var e in segs[i].Validate()) yield return (segs.Count > 1 ? $"第 {i + 1} 段 {segs[i].Name}：" : "ALD：") + e;
+        if (ProcessType == ProcessMode.Peald && segs.Any(g => g.O3SetPct > 0)) yield return "PEALD 配方不能設定 O3（要用 O3 請把製程類型改成 O3）";
+        if (ProcessType == ProcessMode.O3 && segs.Any(g => g.UsesRf)) yield return "O3 配方不能有 RF 步驟（要用 RF 請把製程類型改成 PEALD）";
     }
 }
 
@@ -114,6 +118,8 @@ public sealed class ProcessSequencer
         {
             Require(_m.Snapshot.AllOnline, "主控板或控制板離線");
             Require(!_m.Snapshot.SafeState, "系統在安全狀態，請先 Reset");
+            var modeProblems = _m.ProcessModeProblems(r);
+            if (modeProblems.Count > 0) throw new SequenceException(string.Join("；", modeProblems));
             if (r.PumpDown) await PumpDownAsync(r, token);
             await HeatAsync(r, token);
             await GasAsync(r, token);

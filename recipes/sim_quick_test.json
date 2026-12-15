@@ -1,7 +1,8 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "_comment": "模擬器用的短配方（ald-ecat --sim --speed 10）：抽真空 → Chamber 加熱 120 °C → Ar 20 sccm → ALD 20 cycles → 回填。正式機請勿直接使用。",
   "name": "模擬快速測試",
+  "processType": "Peald",
   "pumpDown": true,
   "crossoverTorr": 0.5,
   "baseTorr": 0.005,

@@ -19,15 +19,16 @@
 
 | 檔案 | 位置（IPC） | 目前版本 | 版本歷史 |
 | --- | --- | --- | --- |
-| 配方 | `/var/lib/ald/recipes/*.json` | 2 | 1：單一 `ald` 區塊（無版本欄位）→ 2：多段 `segments` |
+| 配方 | `/var/lib/ald/recipes/*.json` | 3 | 1：單一 `ald` 區塊（無版本欄位）→ 2：多段 `segments` → 3：加 `processType`（`Peald` / `O3`，舊檔依有無 O3 判斷補上） |
 | 機台設定 machine.json | `/etc/ald/machine.json` | 1 | |
 | 晶圓位置 wafer.json | `/var/lib/ald/wafer.json` | 1 | |
 | 加熱常駐設定 heaters.json | `/var/lib/ald/heaters.json` | 1 | |
+| 製程模式 process-mode.json | `/var/lib/ald/data/process-mode.json`（config `process.modePath`） | 1 | `mode`（`Peald` / `O3`）、`changedBy`、`changedAtUtc` |
 
 讀檔行為：
 
 - 版本 ≤ 程式支援 → 讀進來、在記憶體升級到目前版本；存檔寫目前版本。
-- 版本 > 程式支援（新版軟體寫的）→ 配方、machine.json 拒讀並說明原因；wafer.json / heaters.json 當成「不明 / 未設定」，請人員重新確認。
+- 版本 > 程式支援（新版軟體寫的）→ 配方、machine.json 拒讀並說明原因；wafer.json / heaters.json / process-mode.json 當成「不明 / 未設定」，請人員重新確認（製程模式未設定時不能跑配方）。
 
 ## SQLite 資料庫（`/var/lib/ald/ald.db`）
 

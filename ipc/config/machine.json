@@ -247,7 +247,12 @@
     "rf1MaxW": 600,
     "rf2MaxW": 300,
     "rfReady": false,
-    "o3Ready": false
+    "o3Ready": false,
+    "_defaultMode": "製程模式 Peald / O3（2026-12-15）：第一次開機用這個值，之後以人機切換存的 modePath 檔為準（切換限工程師、OFFLINE）。設 null = 第一次開機要人先選",
+    "defaultMode": "Peald",
+    "modePath": "data/process-mode.json",
+    "_requireKitId": "跑配方前比對製程板 KIT_ID0/1（PM 製程模組編碼插頭：01 PEALD、10 O3）。編碼插頭接好前先設 false，只比對模式與配方",
+    "requireKitId": false
   },
   "hmi": {
     "_defaultAdminPasswordHash": "帳號資料庫是空的（第一次開機）時建立 admin 帳號用的出廠密碼，只存雜湊不存明碼。換密碼：AldChamber --hash-password 新密碼，把輸出貼到這裡。已建立的帳號請在「使用者」頁改。",

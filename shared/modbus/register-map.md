@@ -95,7 +95,7 @@ IPC 透過 Modbus TCP 連主控板（Unit ID 1）。**絕對位址 = 槽號 × 2
 
 ## 槽 1：process
 
-製程控制（ALD 閥 ×7、MFC 上游閥 ×8、MFC / 壓力控制器 ×8、腔體壓力計、RF 線檢知）
+製程控制（ALD 閥 ×7、MFC 上游閥 ×8、MFC / 壓力控制器 ×8、腔體壓力計、RF 線檢知、製程模組 KIT_ID）
 
 ### Input Register (FC04)
 
@@ -110,7 +110,7 @@ IPC 透過 Modbus TCP 連主控板（Unit ID 1）。**絕對位址 = 槽號 × 2
 | IR 206 | 6 | BOARD_COUNTER | u16 | 1 |  |  |  | 板內主迴圈計數，確認板子沒當機 |
 | IR 207 | 7 | LAST_ERROR | u16 | 1 |  |  |  |  |
 | IR 208 | 8 | SLOT_ID | u16 | 1 |  |  |  | 背板腳位讀到的槽號 |
-| IR 210 | 10 | DI | u16 | 1 |  |  |  | bits: 0=RF1_POWER_CABLE_OK, 1=RF1_MATCH_CABLE_OK |
+| IR 210 | 10 | DI | u16 | 1 |  |  |  | KIT_ID0/1 = PM 上製程模組的編碼插頭（2026-12-15）：01 PEALD、10 O3、00 未裝或斷線、11 錯誤。IPC 跟製程模式設定比對，不一致就不給跑配方 bits: 0=RF1_POWER_CABLE_OK, 1=RF1_MATCH_CABLE_OK, 2=KIT_ID0, 3=KIT_ID1 |
 | IR 220 | 20 | DO_FB | u16 | 1 |  |  |  | bits: 0=ALD_V1, 1=ALD_V2, 2=ALD_V3, 3=ALD_V4, 4=ALD_V5, 5=ALD_V6, 6=ALD_V7, 7=MFC_UP_V1, 8=MFC_UP_V2, 9=MFC_UP_V3, 10=MFC_UP_V4, 11=MFC_UP_V5, 12=MFC_UP_V6, 13=MFC_UP_V7, 14=MFC_UP_V8 |
 | IR 230–237 | 30–37 | MFC_PV | u16 | 8 | 0.01 | %FS |  | Bronkhorst EL-FLOW F-201CB ×7 + EL-Press P-602CV ×1（通道 8，壓力）；換成 sccm / psi 在 IPC（config 每台滿刻度） |
 | IR 238 | 38 | MANOMETER_RAW | u16 | 1 |  | mV |  | Barocel 原始電壓（1000 Torr FS），換算在 IPC |

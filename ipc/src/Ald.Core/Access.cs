@@ -30,6 +30,8 @@ public enum Permission
     GoOnline,
     /// <summary>切回 OFFLINE（工程 / 保養）。</summary>
     GoOffline,
+    /// <summary>切換製程模式（PEALD / O3），只能在 OFFLINE。</summary>
+    SwitchProcessMode,
 }
 
 /// <summary>權限表：等級 ≥ 需求等級即可。改權限分配只改這裡。</summary>
@@ -39,7 +41,7 @@ public static class Access
     {
         Permission.Stop => UserRole.Viewer,
         Permission.Reset or Permission.RunRecipe or Permission.Loadlock or Permission.Transfer or Permission.GoOnline or Permission.GoOffline => UserRole.Operator,
-        Permission.ManualControl or Permission.EditRecipe or Permission.EditWaferMap or Permission.Maintenance => UserRole.Engineer,
+        Permission.ManualControl or Permission.EditRecipe or Permission.EditWaferMap or Permission.Maintenance or Permission.SwitchProcessMode => UserRole.Engineer,
         Permission.ManageUsers => UserRole.Admin,
         _ => UserRole.Admin,
     };

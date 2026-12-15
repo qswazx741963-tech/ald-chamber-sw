@@ -51,7 +51,7 @@
 | --- | --- | --- | --- |
 | PM-10 | Chamber vent | Turbo 未在轉速、Gate valve 已關 | 槽 3 板內 + IPC |
 | PM-11 | Turbo gate valve 開 | Dry pump 運轉、無警報、Foreline 壓力 OK（TODO） | 槽 3 板內 |
-| PM-12 | RF on | Lid / Lid cover 關、RF 線到位 | IPC + 硬體線 |
+| PM-12 | RF on | Lid / Lid cover 關、RF 線到位、**製程模式 = PEALD**（O3 模式一律不准，見 `process-mode.md`） | IPC + 硬體線 |
 | PM-13 | 加熱器 | 過溫開關未動作 | 槽 2 板內 + 硬體切電源 |
 
 ## 五、待確認

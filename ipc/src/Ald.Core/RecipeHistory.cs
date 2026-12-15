@@ -20,6 +20,7 @@ public static class RecipeHistory
         var t = now ?? DateTime.Now;
         ProcessRecipe? old = null;
         if (File.Exists(path)) { try { old = RecipeFile.Load(path); } catch (FormatException) { /* 舊檔壞掉就當新檔 */ } }
+        if (r.ProcessType is null) r = r with { ProcessType = ProcessModes.Infer(r) };   // 跟讀檔的升級一致，避免誤判為修改
         var saved = r with { Revision = Math.Max(r.Revision, old?.Revision ?? 0) + 1, ModifiedBy = user, ModifiedAt = t };
 
         var changes = old is null ? new List<string> { "新建" } : Diff(old, saved);
@@ -99,7 +100,7 @@ public static class RecipeHistory
     private static readonly (string, string)[] Names =
     [
         ("durationMs", "時間 ms"), ("valveMask", "閥"), ("label", "名稱"), ("rf1W", "RF1 W"), ("rf2W", "RF2 W"),
-        ("cycles", "Cycles"), ("o3SetPct", "O3 %"), ("name", "名稱"), ("description", "說明"),
+        ("cycles", "Cycles"), ("o3SetPct", "O3 %"), ("processType", "製程類型"), ("name", "名稱"), ("description", "說明"),
         ("pumpDown", "先抽真空"), ("crossoverTorr", "Crossover Torr"), ("baseTorr", "Base Torr"),
         ("pumpTimeoutS", "抽氣逾時 s"), ("turboSpinUpTimeoutS", "Turbo 啟動逾時 s"),
         ("heatToleranceC", "溫度容差 °C"), ("heatSettleS", "溫度穩定 s"), ("heatTimeoutS", "等溫度逾時 s"),

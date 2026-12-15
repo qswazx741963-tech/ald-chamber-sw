@@ -9,6 +9,9 @@ public interface IMachine
 {
     MachineSnapshot Snapshot { get; }
 
+    /// <summary>跑配方前的製程模式檢查（模式設定、KIT_ID、配方 processType 三方一致），回傳不能跑的原因。預設不檢查（測試用的假機台）。</summary>
+    IReadOnlyList<string> ProcessModeProblems(ProcessRecipe recipe) => [];
+
     /// <summary>真空板 DO（整組覆寫）。</summary>
     void SetVacuum(VacuumOutputs outputs);
     VacuumOutputs VacuumCommand { get; }

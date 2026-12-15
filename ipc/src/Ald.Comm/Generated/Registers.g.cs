@@ -421,7 +421,7 @@ public static class MainBoard
 
 }
 
-/// <summary>製程控制（ALD 閥 ×7、MFC 上游閥 ×8、MFC / 壓力控制器 ×8、腔體壓力計、RF 線檢知）（槽 1，位址 = 200 + 區內位址）</summary>
+/// <summary>製程控制（ALD 閥 ×7、MFC 上游閥 ×8、MFC / 壓力控制器 ×8、腔體壓力計、RF 線檢知、製程模組 KIT_ID）（槽 1，位址 = 200 + 區內位址）</summary>
 public static class ProcessBoard
 {
     public const int Slot = 1;
@@ -458,11 +458,14 @@ public static class ProcessBoard
         public const ushort LastError = 207;
         /// <summary>背板腳位讀到的槽號</summary>
         public const ushort SlotId = 208;
+        /// <summary>KIT_ID0/1 = PM 上製程模組的編碼插頭（2026-12-15）：01 PEALD、10 O3、00 未裝或斷線、11 錯誤。IPC 跟製程模式設定比對，不一致就不給跑配方</summary>
         public const ushort Di = 210;
         [System.Flags] public enum DiBits : ushort
         {
             Rf1PowerCableOk = 1 << 0,
             Rf1MatchCableOk = 1 << 1,
+            KitId0 = 1 << 2,
+            KitId1 = 1 << 3,
         }
         public const ushort DoFb = 220;
         [System.Flags] public enum DoFbBits : ushort
