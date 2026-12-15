@@ -14,6 +14,8 @@ namespace Ald.Data;
 public sealed class UserStore : IDisposable
 {
     public const string DefaultAdmin = "admin";
+    /// <summary>原廠服務登入用的保留帳號（不存在資料庫，密碼 = 當天服務碼）。</summary>
+    public const string ServiceAccount = "service";
     private const int Iterations = 100_000;
     public const int MinPassword = 8, MaxPassword = 64, MaxFailures = 5;
     public static readonly TimeSpan LockTime = TimeSpan.FromMinutes(15);
@@ -95,13 +97,16 @@ public sealed class UserStore : IDisposable
     }
 
     /// <summary>帳號密碼正確回傳等級，錯誤或鎖住中回傳 null（不分帳號不存在或密碼錯）。</summary>
-    public UserRole? Login(string name, string password)
+    /// <param name="serviceCode">帳號 service 時用來驗證當天服務碼；null = 不開放原廠登入</param>
+    public UserRole? Login(string name, string password, Func<string, bool>? serviceCode = null)
     {
         name = name.Trim();
         lock (_lock)
         {
             if (LockRemaining(name) is not null) return null;
-            var role = Check(name, password);
+            var role = string.Equals(name, ServiceAccount, StringComparison.OrdinalIgnoreCase)
+                ? (serviceCode?.Invoke(password) == true ? UserRole.Service : null)
+                : Check(name, password);
             if (role is null)
             {
                 var c = _fail.TryGetValue(name, out var f) ? f.Count + 1 : 1;
@@ -238,6 +243,7 @@ public sealed class UserStore : IDisposable
     {
         name = name.Trim();
         if (name.Length is < 1 or > 32) throw new ArgumentException("帳號 1–32 個字");
+        if (string.Equals(name, ServiceAccount, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("service 是原廠服務保留帳號");
         return name;
     }
 

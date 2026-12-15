@@ -4,6 +4,12 @@ public enum SequencerState { Idle, Running, Done, Aborted, Failed }
 
 public sealed record SequencerProgress(SequencerState State, string Step, string Message, DateTime Time);
 
+/// <summary>從哪裡接著跑（一鍵復原的「續跑」）：Step = 步驟索引（0 起算）；AldCyclesDone = 該 ALD 步驟已完成的 cycle（非 ALD 步驟為 0 = 從頭重做）。</summary>
+public sealed record ResumeFrom(int Step, int AldCyclesDone = 0);
+
+/// <summary>流程位置（寫中斷點檔用）：步驟索引、步驟名稱、ALD 已完成 cycle（含續跑前的）。</summary>
+public sealed record SequencePosition(int Step, string StepName, StepKind Kind, int AldCyclesDone, int AldCycles);
+
 /// <summary>
 /// 流程引擎：照 ProcessRecipe 一步一步下命令、等狀態。每一步都有逾時；
 /// 失敗或中止時把 PM 帶到安全狀態（停 ALD、關前驅物閥與 MFC；加熱維持、真空維持），不自動 vent。
@@ -18,6 +24,11 @@ public sealed class ProcessSequencer
     public SequencerState State { get; private set; } = SequencerState.Idle;
     public string Step { get; private set; } = "";
     public event Action<SequencerProgress>? Progress;
+    /// <summary>每換一步、ALD 每 <see cref="CheckpointEveryCycles"/> 個 cycle 通知一次（寫中斷點檔）。</summary>
+    public event Action<SequencePosition>? Position;
+    public int CheckpointEveryCycles { get; init; } = 10;
+    /// <summary>目前位置（還沒開始 = null）。</summary>
+    public SequencePosition? Current { get; private set; }
 
     /// <param name="poll">檢查狀態的間隔（測試可以設很短）</param>
     public ProcessSequencer(IMachine machine, TimeSpan? poll = null)
@@ -28,7 +39,8 @@ public sealed class ProcessSequencer
 
     public void Abort() => _cts?.Cancel();
 
-    public async Task<SequencerState> RunAsync(ProcessRecipe r, CancellationToken ct = default)
+    /// <param name="from">續跑位置；null = 從頭跑</param>
+    public async Task<SequencerState> RunAsync(ProcessRecipe r, CancellationToken ct = default, ResumeFrom? from = null)
     {
         if (State == SequencerState.Running) throw new InvalidOperationException("流程執行中");
         var errors = r.Validate().ToList();
@@ -45,10 +57,29 @@ public sealed class ProcessSequencer
             if (modeProblems.Count > 0) throw new SequenceException(string.Join("；", modeProblems));
             var mfc = new double[8];
             var opened = new bool[8];
-            for (int i = 0; i < r.Steps.Count; i++)
+            int first = 0, skipCycles = 0;
+            if (from is not null)
+            {
+                if (from.Step < 0 || from.Step >= r.Steps.Count) throw new SequenceException($"續跑位置 Step {from.Step + 1} 超出配方範圍");
+                first = from.Step;
+                var fs = r.Steps[first];
+                skipCycles = fs.Kind == StepKind.Ald && fs.Ald is { } a0 ? Math.Clamp(from.AldCyclesDone, 0, a0.Cycles) : 0;
+                // 前面跳過的步驟：只推算 MFC 應該在的設定，不下命令（續跑那一步會一次開好）
+                for (int i = 0; i < first; i++)
+                {
+                    var st0 = r.Steps[i];
+                    if (st0.Kind == StepKind.Vent) { Array.Clear(mfc); continue; }
+                    if (st0.Mfc is { } m0) for (int k = 0; k < 8 && k < m0.Length; k++) if (m0[k] is { } v0) mfc[k] = v0;
+                    if (st0.Kind == StepKind.Ald && st0.Ald is { } a1) mfc = a1.MfcAfter(mfc);
+                }
+                Report(SequencerState.Running, "續跑", $"從 Step {first + 1} {fs.Name}{(skipCycles > 0 ? $" cycle {skipCycles}" : "")} 接著跑");
+            }
+            for (int i = first; i < r.Steps.Count; i++)
             {
                 var st = r.Steps[i];
                 string at = r.Steps.Count > 1 ? $"Step {i + 1}/{r.Steps.Count} {st.Name}" : st.Name;
+                int done0 = i == first ? skipCycles : 0;
+                Mark(new SequencePosition(i, st.Name, st.Kind, done0, st.Ald?.Cycles ?? 0));
                 switch (st.Kind)
                 {
                     case StepKind.PumpDown: await PumpDownAsync(st, at, token); break;
@@ -60,7 +91,7 @@ public sealed class ProcessSequencer
                         break;
                     case StepKind.Ald:
                         ApplyMfc(r, st, mfc, opened);
-                        mfc = await AldAsync(st, at, mfc, token);
+                        mfc = await AldAsync(i, st, at, mfc, done0, token);
                         break;
                     case StepKind.Vent:
                         GasOff(mfc, opened);
@@ -174,11 +205,14 @@ public sealed class ProcessSequencer
     }
 
     /// <returns>這段跑完後的 MFC 設定（下一步的起點）</returns>
-    private async Task<double[]> AldAsync(ProcessStep st, string at, double[] mfcStart, CancellationToken ct)
+    private async Task<double[]> AldAsync(int index, ProcessStep st, string at, double[] mfcStart, int done0, CancellationToken ct)
     {
-        var ald = st.Ald!;
-        if (ald.Name != st.Name) ald.Name = st.Name;
-        SetStep($"{at}：{ald.Cycles} cycles");
+        var full = st.Ald!;
+        if (full.Name != st.Name) full.Name = st.Name;
+        // 續跑：只跑剩下的 cycle（步驟表一樣，次數 = 總數 − 已完成）
+        var ald = done0 <= 0 ? full : new AldRecipe { Name = full.Name, Cycles = full.Cycles - done0, Steps = full.Steps, O3SetPct = full.O3SetPct };
+        if (ald.Cycles <= 0) return full.MfcAfter(mfcStart);
+        SetStep(done0 > 0 ? $"{at}：續跑 cycle {done0 + 1}~{full.Cycles}" : $"{at}：{ald.Cycles} cycles");
         Require(_m.Snapshot.SlitClosed && _m.Snapshot.ArmClearOfSv, "Slit valve 未關或手臂未退出");
         if (ald.UsesRf) throw new SequenceException("配方有 RF 步驟，但 RF 控制還沒接上（硬體待確認）");
         if (ald.O3SetPct > 0) throw new SequenceException("配方有使用 O3，但 O3 產生器控制還沒接上（硬體待確認）");
@@ -189,16 +223,28 @@ public sealed class ProcessSequencer
         await WaitAsync(s => s.AldRunning, 5, "ALD 沒有開始（主控板互鎖擋下或參數被拒）", ct);
         double timeout = st.TimeS > 0 ? st.TimeS : ald.TotalSeconds * 1.2 + 30;
         var deadline = DateTime.Now.AddSeconds(timeout);
+        int lastMark = done0;
         while (_m.Snapshot.AldRunning)
         {
             ct.ThrowIfCancellationRequested();
+            int doneNow = done0 + _m.Snapshot.AldCycle;
+            if (doneNow - lastMark >= CheckpointEveryCycles)
+            {
+                lastMark = doneNow - doneNow % CheckpointEveryCycles;
+                Mark(new SequencePosition(index, st.Name, StepKind.Ald, lastMark, full.Cycles));
+            }
+            UpdateCycle(index, st.Name, done0 + _m.Snapshot.AldCycle, full.Cycles);
             CheckHealthy();
-            SetStep($"{at}：cycle {_m.Snapshot.AldCycle}/{ald.Cycles}", quiet: true);
+            SetStep($"{at}：cycle {done0 + _m.Snapshot.AldCycle}/{full.Cycles}", quiet: true);
             if (DateTime.Now > deadline) throw new SequenceException($"{at} 執行逾時");
             await Task.Delay(_poll, ct);
         }
         if (_m.Snapshot.AldCycle < ald.Cycles)
-            throw new SequenceException($"{at} 中斷在 cycle {_m.Snapshot.AldCycle}/{ald.Cycles}");
+        {
+            UpdateCycle(index, st.Name, done0 + _m.Snapshot.AldCycle, full.Cycles);
+            throw new SequenceException($"{at} 中斷在 cycle {done0 + _m.Snapshot.AldCycle}/{full.Cycles}");
+        }
+        UpdateCycle(index, st.Name, full.Cycles, full.Cycles);
 
         // 子步驟切換過的 MFC：先把設定值改成最後的值，再下 STOP 解除製程板的覆寫，流量不會跳動
         var after = ald.MfcAfter(mfcStart);
@@ -234,6 +280,12 @@ public sealed class ProcessSequencer
     }
 
     // ------------------------------------------------------------ 工具
+    private void Mark(SequencePosition p) { Current = p; Position?.Invoke(p); }
+
+    /// <summary>只更新目前位置（不寫檔），中斷時拿來顯示真正停在哪個 cycle。</summary>
+    private void UpdateCycle(int index, string name, int done, int total)
+        => Current = new SequencePosition(index, name, StepKind.Ald, done, total);
+
     private void Vac(VacuumOutputs bits, bool on)
         => _m.SetVacuum(on ? _m.VacuumCommand | bits : _m.VacuumCommand & ~bits);
 

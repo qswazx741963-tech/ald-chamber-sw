@@ -23,6 +23,7 @@ public sealed record MachineConfig
     public LeakTestConfig LeakTest { get; init; } = new();
     public TowerConfig Tower { get; init; } = new();
     public ProcessHwConfig Process { get; init; } = new();
+    public RecoveryConfig Recovery { get; init; } = new();
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -56,6 +57,9 @@ public sealed record MachineConfig
         if (Transfer.HeaterProcessSteps is < 0 or > 2_000_000) yield return "transfer.heaterProcessSteps 需在 0–2000000";
         if (Transfer.HeaterSpeedSps is < 1 or > 20000) yield return "transfer.heaterSpeedSps 需在 1–20000";
         if (Hmi.IdleLogoutMinutes is < 1 or > 1440) yield return "hmi.idleLogoutMinutes 需在 1–1440";
+        if (Recovery.PurgeMfc is < 0 or > 8) yield return "recovery.purgeMfc 需在 0–8（0 = 不用 MFC）";
+        if (Recovery.CheckpointEveryCycles is < 1 or > 10000) yield return "recovery.checkpointEveryCycles 需在 1–10000";
+        if (Heaters.HeatUpTimeoutMin is < 1 or > 600) yield return "heaters.heatUpTimeoutMin 需在 1–600";
         foreach (var (h, i) in Heaters.Channels.Select((h, i) => (h, i)))
             if (h.LimitDegC is < 0 or > 650) yield return $"heaters.channels[{i}].limitDegC 需在 0–650";
         if (Interlock.SvBelowTorr is <= 0 or > 10) yield return "interlock.svBelowTorr 需在 0–10";
@@ -226,6 +230,8 @@ public sealed record HeaterChannelConfig
 {
     public string Name { get; init; } = "";
     public double LimitDegC { get; init; }
+    /// <summary>前驅物鋼瓶（一鍵升溫第 2 批）。null = 依名稱判斷（PRECURSOR1~n、BUBBLER）。</summary>
+    public bool? Source { get; init; }
 }
 
 public sealed record HeatersConfig
@@ -233,6 +239,14 @@ public sealed record HeatersConfig
     public List<HeaterChannelConfig> Channels { get; init; } = new();
     /// <summary>加熱常駐設定檔（HeaterPreset），斷電重開後用來比對 / 恢復。</summary>
     public string PresetPath { get; init; } = "data/heaters.json";
+    /// <summary>一鍵升溫的溫度組合檔。</summary>
+    public string ProfilesPath { get; init; } = "data/heater-profiles.json";
+    /// <summary>一鍵升溫：單組超過幾分鐘沒到溫發警告（管路沒到溫時鋼瓶不升溫）。</summary>
+    public double HeatUpTimeoutMin { get; init; } = 45;
+    /// <summary>到溫判斷 ±°C。</summary>
+    public double AtTempToleranceC { get; init; } = 3;
+    /// <summary>一鍵降溫：鋼瓶降到原設定以下幾 °C 才關管路與腔體。</summary>
+    public double CoolDownMarginC { get; init; } = 10;
 }
 
 /// <summary>傳片流程（TransferSequencer）。</summary>
@@ -326,6 +340,24 @@ public static class ValveNames
             new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
         File.Move(path + ".tmp", path, overwrite: true);
     }
+}
+
+/// <summary>一鍵復原與中斷點（規格書 3.4）。</summary>
+public sealed record RecoveryConfig
+{
+    public string CheckpointPath { get; init; } = "data/checkpoint.json";
+    public string ChamberStatePath { get; init; } = "data/chamber.json";
+    /// <summary>ALD 每幾個 cycle 寫一次中斷點。</summary>
+    public int CheckpointEveryCycles { get; init; } = 10;
+    /// <summary>清除殘氣：開 ALD VALVE PURGE 與吹掃 MFC 的秒數（0 = 不吹掃，直接抽氣）。</summary>
+    public double PurgeS { get; init; } = 60;
+    /// <summary>吹掃用 MFC 通道（1~8，0 = 不開 MFC，只開 ALD VALVE PURGE）。</summary>
+    public int PurgeMfc { get; init; }
+    /// <summary>吹掃流量（MFC 設定單位）。</summary>
+    public double PurgeFlow { get; init; }
+    /// <summary>抽到多少 Torr 算完成（基礎壓力）。</summary>
+    public double BaseTorr { get; init; } = 5e-3;
+    public double PumpTimeoutS { get; init; } = 1800;
 }
 
 /// <summary>人機設定。</summary>

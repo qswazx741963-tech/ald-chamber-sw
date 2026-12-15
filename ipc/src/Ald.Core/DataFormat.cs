@@ -25,6 +25,12 @@ public static class DataFormat
     public const int HeaterPreset = 1;
     /// <summary>data/process-mode.json（目前製程模式 PEALD / O3）。</summary>
     public const int ProcessMode = 1;
+    /// <summary>data/checkpoint.json（製程中斷點，一鍵復原用）。</summary>
+    public const int Checkpoint = 1;
+    /// <summary>data/chamber.json（Chamber 維修狀態）。</summary>
+    public const int ChamberState = 1;
+    /// <summary>data/heater-profiles.json（一鍵升溫的溫度組合）。</summary>
+    public const int HeaterProfiles = 1;
 
     private static readonly JsonDocumentOptions DocOpt = new()
     {

@@ -128,6 +128,12 @@ public sealed class DataTests : IDisposable
         Assert.False(ServiceCode.Verify("k3y", "ALD-0003", d, c));
         Assert.False(ServiceCode.Verify("", "ALD-0002", d, c));               // 沒金鑰 = 停用
         Assert.Equal("", Repo.Config.Hmi.ServiceKey);                          // repo 不放金鑰
+
+        using var u = new UserStore(_db);
+        Assert.Equal(UserRole.Service, u.Login("Service", c, x => ServiceCode.Verify("k3y", "ALD-0002", d, x)));
+        Assert.Null(u.Login("service", "00000000", x => ServiceCode.Verify("k3y", "ALD-0002", d, x)));
+        Assert.Null(u.Login("service", c));                                     // 沒開放原廠登入
+        Assert.Throws<ArgumentException>(() => u.Add("service", UserRole.Engineer, "12345678"));
     }
 
     [Fact]
