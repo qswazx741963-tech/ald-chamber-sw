@@ -12,7 +12,8 @@ public sealed class AlarmLog : IDisposable
     public AlarmLog(string path)
     {
         _db = Db.Open(path);
-        Db.Exec(_db, """
+        Db.Migrate(_db, "alarm",
+            """
             CREATE TABLE IF NOT EXISTS alarm (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 time TEXT NOT NULL,
@@ -22,7 +23,8 @@ public sealed class AlarmLog : IDisposable
                 code TEXT NOT NULL DEFAULT '',
                 event TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS alarm_time ON alarm(time);
-            """);
+            """,
+            Db.ToUtcSql("alarm", "time"));
     }
 
     /// <param name="evt">RAISE / CLEAR / EVENT / STEP / OPERATOR</param>
@@ -32,7 +34,7 @@ public sealed class AlarmLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.CommandText = "INSERT INTO alarm(time, source, level, message, code, event) VALUES ($t, $s, $l, $m, $c, $e)";
-            cmd.Parameters.AddWithValue("$t", (time ?? DateTime.Now).ToString("O"));
+            cmd.Parameters.AddWithValue("$t", Db.Ts((time ?? DateTime.Now)));
             cmd.Parameters.AddWithValue("$s", source);
             cmd.Parameters.AddWithValue("$l", level);
             cmd.Parameters.AddWithValue("$m", message);
@@ -57,7 +59,7 @@ public sealed class AlarmLog : IDisposable
             using var r = cmd.ExecuteReader();
             var list = new List<Row>();
             while (r.Read())
-                list.Add(new(DateTime.Parse(r.GetString(0)), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+                list.Add(new(Db.ParseTs(r.GetString(0)), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
             return list;
         }
     }
@@ -71,8 +73,8 @@ public sealed class AlarmLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             var where = new List<string> { "time >= $f", "time <= $t" };
-            cmd.Parameters.AddWithValue("$f", from.ToString("O"));
-            cmd.Parameters.AddWithValue("$t", to.ToString("O"));
+            cmd.Parameters.AddWithValue("$f", Db.Ts(from));
+            cmd.Parameters.AddWithValue("$t", Db.Ts(to));
             if (!string.IsNullOrEmpty(level)) { where.Add("level = $l"); cmd.Parameters.AddWithValue("$l", level); }
             if (!string.IsNullOrWhiteSpace(keyword))
             {
@@ -84,7 +86,7 @@ public sealed class AlarmLog : IDisposable
             using var r = cmd.ExecuteReader();
             var list = new List<Row>();
             while (r.Read())
-                list.Add(new(DateTime.Parse(r.GetString(0)), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+                list.Add(new(Db.ParseTs(r.GetString(0)), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
             return list;
         }
     }
@@ -104,7 +106,7 @@ public sealed class AlarmLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.CommandText = "DELETE FROM alarm WHERE time < $t";
-            cmd.Parameters.AddWithValue("$t", DateTime.Now.AddDays(-keepDays).ToString("O"));
+            cmd.Parameters.AddWithValue("$t", Db.Ts(DateTime.Now.AddDays(-keepDays)));
             cmd.ExecuteNonQuery();
         }
     }
@@ -128,22 +130,3 @@ public static class Csv
     }
 }
 
-internal static class Db
-{
-    public static SqliteConnection Open(string path)
-    {
-        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        var db = new SqliteConnection($"Data Source={path}");
-        db.Open();
-        Exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");   // 斷電時資料庫不會壞
-        return db;
-    }
-
-    public static void Exec(SqliteConnection db, string sql)
-    {
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
-    }
-}

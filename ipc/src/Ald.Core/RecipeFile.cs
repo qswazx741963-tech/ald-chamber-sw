@@ -22,19 +22,23 @@ public static class RecipeFile
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>讀配方；舊格式（單一 "ald"）自動轉成一段 "segments"。</summary>
+    /// <summary>
+    /// 讀配方並升級到目前格式（DataFormat.Recipe）。比程式新的格式拒讀。
+    /// 升級步驟：第 1 版 → 第 2 版：單一 "ald" 轉成一段 "segments"。
+    /// </summary>
     public static ProcessRecipe Parse(string json)
     {
+        DataFormat.Check(json, DataFormat.Recipe, "配方檔");
         var r = JsonSerializer.Deserialize<ProcessRecipe>(json, Opt) ?? throw new FormatException("配方檔是空的");
         if (r.Segments.Count == 0 && r.Ald is { } a)
         {
             if (string.IsNullOrWhiteSpace(a.Name)) a.Name = r.Name;
             r = r with { Segments = [a], Ald = null };
         }
-        return r;
+        return r with { SchemaVersion = DataFormat.Recipe };
     }
 
-    public static string ToJson(ProcessRecipe r) => JsonSerializer.Serialize(r, Opt);
+    public static string ToJson(ProcessRecipe r) => JsonSerializer.Serialize(r with { SchemaVersion = DataFormat.Recipe }, Opt);
 
     public static ProcessRecipe Load(string path)
     {

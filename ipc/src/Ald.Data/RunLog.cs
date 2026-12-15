@@ -18,7 +18,8 @@ public sealed class RunLog : IDisposable
     public RunLog(string path)
     {
         _db = Db.Open(path);
-        Db.Exec(_db, """
+        Db.Migrate(_db, "runs",
+            """
             CREATE TABLE IF NOT EXISTS runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 t_start TEXT NOT NULL,
@@ -32,7 +33,8 @@ public sealed class RunLog : IDisposable
                 user_name TEXT NOT NULL DEFAULT '',
                 recipe_json TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS runs_start ON runs(t_start);
-            """);
+            """,
+            Db.ToUtcSql("runs", "t_start", "t_end"));
     }
 
     public sealed record Row(long Id, DateTime Start, DateTime? End, string Kind, string WaferId, string Recipe,
@@ -48,7 +50,7 @@ public sealed class RunLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.CommandText = "UPDATE runs SET t_end = $t, result = $r, message = '程式關閉或斷電，沒有正常結束' WHERE result = $run";
-            cmd.Parameters.AddWithValue("$t", (now ?? DateTime.Now).ToString("O"));
+            cmd.Parameters.AddWithValue("$t", Db.Ts((now ?? DateTime.Now)));
             cmd.Parameters.AddWithValue("$r", Interrupted);
             cmd.Parameters.AddWithValue("$run", Running);
             return cmd.ExecuteNonQuery();
@@ -65,7 +67,7 @@ public sealed class RunLog : IDisposable
                 INSERT INTO runs(t_start, kind, wafer_id, recipe, batch, result, user_name, recipe_json)
                 VALUES ($t, $k, $w, $r, $b, $res, $u, $j); SELECT last_insert_rowid();
                 """;
-            cmd.Parameters.AddWithValue("$t", (time ?? DateTime.Now).ToString("O"));
+            cmd.Parameters.AddWithValue("$t", Db.Ts((time ?? DateTime.Now)));
             cmd.Parameters.AddWithValue("$k", kind);
             cmd.Parameters.AddWithValue("$w", waferId.Trim());
             cmd.Parameters.AddWithValue("$r", recipe.Name);
@@ -84,7 +86,7 @@ public sealed class RunLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.CommandText = "UPDATE runs SET t_end = $t, result = $r, message = $m WHERE id = $id";
-            cmd.Parameters.AddWithValue("$t", (time ?? DateTime.Now).ToString("O"));
+            cmd.Parameters.AddWithValue("$t", Db.Ts((time ?? DateTime.Now)));
             cmd.Parameters.AddWithValue("$r", result);
             cmd.Parameters.AddWithValue("$m", message);
             cmd.Parameters.AddWithValue("$id", id);
@@ -99,8 +101,8 @@ public sealed class RunLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             var where = new List<string> { "t_start >= $f", "t_start <= $t" };
-            cmd.Parameters.AddWithValue("$f", from.ToString("O"));
-            cmd.Parameters.AddWithValue("$t", to.ToString("O"));
+            cmd.Parameters.AddWithValue("$f", Db.Ts(from));
+            cmd.Parameters.AddWithValue("$t", Db.Ts(to));
             if (!string.IsNullOrEmpty(result)) { where.Add("result = $res"); cmd.Parameters.AddWithValue("$res", result); }
             if (!string.IsNullOrWhiteSpace(keyword))
             {
@@ -112,7 +114,7 @@ public sealed class RunLog : IDisposable
             using var r = cmd.ExecuteReader();
             var list = new List<Row>();
             while (r.Read())
-                list.Add(new(r.GetInt64(0), DateTime.Parse(r.GetString(1)), r.IsDBNull(2) ? null : DateTime.Parse(r.GetString(2)),
+                list.Add(new(r.GetInt64(0), Db.ParseTs(r.GetString(1)), r.IsDBNull(2) ? null : Db.ParseTs(r.GetString(2)),
                     r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetString(8), r.GetString(9), r.GetString(10)));
             return list;
         }

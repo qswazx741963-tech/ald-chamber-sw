@@ -1,8 +1,21 @@
 <Project>
+  <!--
+    全部專案共用設定（50 年壽命審查 2026-12-15）：
+    - 目標框架集中在這裡，升級 .NET 只改這一行。
+    - .NET 10 是 LTS（支援到 2028-11-14）；.NET 8 已於 2026-11-10 停止支援。
+    - RestorePackagesWithLockFile：每個專案產生 packages.lock.json，鎖住所有（含間接）套件版本與雜湊。
+      CI 用 locked mode：lock 檔與實際不符就失敗，避免「同一份原始碼、不同時間編出不同程式」。
+  -->
   <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+    <Deterministic>true</Deterministic>
+    <!-- 出貨平台（self-contained 打包用）。寫在這裡，lock 檔才會一起鎖住各平台的執行環境套件。 -->
+    <RuntimeIdentifiers>linux-x64;win-x64</RuntimeIdentifiers>
   </PropertyGroup>
 </Project>

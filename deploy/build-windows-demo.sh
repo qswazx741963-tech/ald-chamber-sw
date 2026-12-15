@@ -2,7 +2,7 @@
 # 打包「Windows 試操作版」：虛擬機台（ald-ecat.exe，Windows 原生）+ 人機（AldChamber.exe，自帶 .NET）
 # 給沒有 Linux 的電腦看畫面、試操作用；正式機台請用 deploy/build-package.sh（Linux）。
 #
-# 需要：mingw-w64（apt install gcc-mingw-w64-x86-64）、dotnet 8 SDK
+# 需要：mingw-w64（apt install gcc-mingw-w64-x86-64）、.NET 10 SDK（版本見 global.json）
 # 用法：deploy/build-windows-demo.sh [輸出資料夾，預設 dist/]
 # 產出：<輸出>/ALD-Demo-Windows.zip，解壓後雙擊 start-demo.bat
 set -euo pipefail

@@ -39,7 +39,8 @@ public sealed class MaintenanceStore : IDisposable
     {
         _flushInterval = flushInterval ?? TimeSpan.FromSeconds(60);
         _db = Db.Open(path);
-        Db.Exec(_db, """
+        Db.Migrate(_db, "maint",
+            """
             CREATE TABLE IF NOT EXISTS maint (
                 id TEXT PRIMARY KEY,
                 value REAL NOT NULL DEFAULT 0,
@@ -56,7 +57,8 @@ public sealed class MaintenanceStore : IDisposable
                 ror_mtorr_min REAL, leak_torr_l_s REAL, r2 REAL, limit_mtorr_min REAL,
                 pass INTEGER NOT NULL,
                 note TEXT NOT NULL DEFAULT '');
-            """);
+            """,
+            Db.ToUtcSql("maint", "reset_time") + Db.ToUtcSql("leak_test", "time"));
         foreach (var it in Maintenance.Items)
             Db.Exec(_db, $"INSERT OR IGNORE INTO maint(id) VALUES ('{it.Id}')");
         using var cmd = _db.CreateCommand();
@@ -66,7 +68,7 @@ public sealed class MaintenanceStore : IDisposable
             _c[r.GetString(0)] = new Counter
             {
                 Value = r.GetDouble(1), Total = r.GetDouble(2), Limit = r.GetDouble(3),
-                ResetTime = r.IsDBNull(4) ? null : DateTime.Parse(r.GetString(4)), ResetBy = r.GetString(5),
+                ResetTime = r.IsDBNull(4) ? null : Db.ParseTs(r.GetString(4)), ResetBy = r.GetString(5),
             };
         foreach (var c in _c.Values) c.DueRaised = c.Limit > 0 && c.Value >= c.Limit;   // 上次就到期的不再重複提醒
     }
@@ -147,7 +149,7 @@ public sealed class MaintenanceStore : IDisposable
             cmd.Parameters.AddWithValue("$v", c.Value);
             cmd.Parameters.AddWithValue("$t", c.Total);
             cmd.Parameters.AddWithValue("$l", c.Limit);
-            cmd.Parameters.AddWithValue("$rt", (object?)c.ResetTime?.ToString("O") ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$rt", (object?)(c.ResetTime is { } rt ? Db.Ts(rt) : null) ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$rb", c.ResetBy);
             cmd.Parameters.AddWithValue("$id", id);
             cmd.ExecuteNonQuery();
@@ -169,7 +171,7 @@ public sealed class MaintenanceStore : IDisposable
                 VALUES ($t, $u, $g, $p0, $p1, $ms, $n, $ror, $q, $r2, $lim, $pass, $note)
                 """;
             static object N(double v) => double.IsNaN(v) || double.IsInfinity(v) ? DBNull.Value : v;
-            cmd.Parameters.AddWithValue("$t", r.Time.ToString("O"));
+            cmd.Parameters.AddWithValue("$t", Db.Ts(r.Time));
             cmd.Parameters.AddWithValue("$u", user);
             cmd.Parameters.AddWithValue("$g", r.Gauge);
             cmd.Parameters.AddWithValue("$p0", N(r.StartTorr));
@@ -201,7 +203,7 @@ public sealed class MaintenanceStore : IDisposable
             var list = new List<LeakRow>();
             while (r.Read())
             {
-                var t = DateTime.Parse(r.GetString(0));
+                var t = Db.ParseTs(r.GetString(0));
                 list.Add(new(t, r.GetString(1), new LeakTestResult(t, r.GetString(2), D(3), D(4), D(5), r.GetInt32(6),
                     D(7), D(8), D(9), D(10), r.GetInt32(11) != 0, r.GetString(12))));
             }

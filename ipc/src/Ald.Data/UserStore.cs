@@ -24,7 +24,8 @@ public sealed class UserStore : IDisposable
     {
         _default = string.IsNullOrWhiteSpace(defaultAdminHash) ? DecodeHash(EncodeHash(DefaultAdmin)) : DecodeHash(defaultAdminHash);
         _db = Db.Open(path);
-        Db.Exec(_db, """
+        Db.Migrate(_db, "users",
+            """
             CREATE TABLE IF NOT EXISTS users (
                 name TEXT PRIMARY KEY COLLATE NOCASE,
                 role INTEGER NOT NULL,
@@ -32,7 +33,8 @@ public sealed class UserStore : IDisposable
                 hash BLOB NOT NULL,
                 iter INTEGER NOT NULL,
                 created TEXT NOT NULL);
-            """);
+            """,
+            Db.ToUtcSql("users", "created"));
         if (List().Count == 0) Insert(DefaultAdmin, UserRole.Admin, _default.Salt, _default.Hash, _default.Iter);
     }
 
@@ -75,7 +77,7 @@ public sealed class UserStore : IDisposable
             cmd.CommandText = "SELECT name, role, created FROM users ORDER BY role DESC, name";
             using var r = cmd.ExecuteReader();
             var list = new List<User>();
-            while (r.Read()) list.Add(new(r.GetString(0), (UserRole)r.GetInt32(1), DateTime.Parse(r.GetString(2))));
+            while (r.Read()) list.Add(new(r.GetString(0), (UserRole)r.GetInt32(1), Db.ParseTs(r.GetString(2))));
             return list;
         }
     }
@@ -122,7 +124,7 @@ public sealed class UserStore : IDisposable
             cmd.Parameters.AddWithValue("$s", salt);
             cmd.Parameters.AddWithValue("$h", hash);
             cmd.Parameters.AddWithValue("$i", iter);
-            cmd.Parameters.AddWithValue("$c", DateTime.Now.ToString("O"));
+            cmd.Parameters.AddWithValue("$c", Db.Ts(DateTime.Now));
             cmd.ExecuteNonQuery();
         }
     }

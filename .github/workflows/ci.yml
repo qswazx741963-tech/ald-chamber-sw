@@ -1,10 +1,17 @@
 name: CI
 on: [push, pull_request]
 
+# 版本鎖定（50 年壽命審查 2026-12-15）：作業系統固定 ubuntu-24.04、.NET SDK 依 global.json、
+# NuGet 依 packages.lock.json（CI=true 時 locked mode，lock 檔不符就失敗）、Python 依 requirements.txt。
+# 正式出貨建置用 tools/build-env/Dockerfile 的容器，不依賴 GitHub。
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  AVALONIA_TELEMETRY_OPTOUT: "1"
+
 jobs:
   registers:
     name: 檢查暫存器產生檔是否最新
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -14,32 +21,32 @@ jobs:
 
   firmware:
     name: 韌體邏輯單元測試（PC / gcc）
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: make -C firmware/tests
 
   sim:
     name: 整機模擬（正式韌體 + 物理模型 + SLK 模擬）
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: make -C sim
 
   ecat-master:
     name: IPC EtherCAT 主站程式（模擬版編譯 + 單元測試）
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: make -C ipc/ecat-master test all
 
   ipc:
     name: 編譯 IPC 並跑單元測試
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: "8.0.x" }
+        with: { global-json-file: global.json }
       - name: 編 ald-ecat（端到端測試要用虛擬機台）
         run: make -C ipc/ecat-master
       - run: dotnet test AldChamber.sln

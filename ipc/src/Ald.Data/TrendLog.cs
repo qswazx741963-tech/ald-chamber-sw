@@ -30,7 +30,9 @@ public sealed class TrendLog : IDisposable
     {
         _interval = interval;
         _db = Db.Open(path);
-        Db.Exec(_db, $"CREATE TABLE IF NOT EXISTS trend (time TEXT PRIMARY KEY, {string.Join(", ", Columns.Select(c => c + " REAL"))});");
+        Db.Migrate(_db, "trend",
+            $"CREATE TABLE IF NOT EXISTS trend (time TEXT PRIMARY KEY, {string.Join(", ", Columns.Select(c => c + " REAL"))});",
+            Db.ToUtcSql("trend", "time"));
     }
 
     private static double? N(double v) => double.IsNaN(v) || double.IsInfinity(v) ? null : v;
@@ -63,7 +65,7 @@ public sealed class TrendLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.CommandText = $"INSERT OR REPLACE INTO trend (time, {string.Join(", ", Columns)}) VALUES ($t, {string.Join(", ", Columns.Select((_, i) => "$v" + i))})";
-            cmd.Parameters.AddWithValue("$t", s.Time.ToString("O"));
+            cmd.Parameters.AddWithValue("$t", Db.Ts(s.Time));
             int k = 0;
             foreach (var v in Values(s)) cmd.Parameters.AddWithValue("$v" + k++, (object?)v ?? DBNull.Value);
             cmd.ExecuteNonQuery();
@@ -79,11 +81,11 @@ public sealed class TrendLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.CommandText = $"SELECT time, {column} FROM trend WHERE time >= $a AND time <= $b ORDER BY time";
-            cmd.Parameters.AddWithValue("$a", from.ToString("O"));
-            cmd.Parameters.AddWithValue("$b", to.ToString("O"));
+            cmd.Parameters.AddWithValue("$a", Db.Ts(from));
+            cmd.Parameters.AddWithValue("$b", Db.Ts(to));
             using var r = cmd.ExecuteReader();
             var list = new List<(DateTime, double?)>();
-            while (r.Read()) list.Add((DateTime.Parse(r.GetString(0)), r.IsDBNull(1) ? null : r.GetDouble(1)));
+            while (r.Read()) list.Add((Db.ParseTs(r.GetString(0)), r.IsDBNull(1) ? null : r.GetDouble(1)));
             return list;
         }
     }
@@ -101,22 +103,22 @@ public sealed class TrendLog : IDisposable
         {
             using var cnt = _db.CreateCommand();
             cnt.CommandText = "SELECT COUNT(*) FROM trend WHERE time >= $a AND time <= $b";
-            cnt.Parameters.AddWithValue("$a", from.ToString("O"));
-            cnt.Parameters.AddWithValue("$b", to.ToString("O"));
+            cnt.Parameters.AddWithValue("$a", Db.Ts(from));
+            cnt.Parameters.AddWithValue("$b", Db.Ts(to));
             long n = (long)(cnt.ExecuteScalar() ?? 0L);
             long step = Math.Max(1, (n + maxPoints - 1) / Math.Max(1, maxPoints));
 
             using var cmd = _db.CreateCommand();
             var cols = columns.Count == 0 ? "" : ", " + string.Join(", ", columns);
             cmd.CommandText = $"SELECT time{cols} FROM trend WHERE time >= $a AND time <= $b ORDER BY time";
-            cmd.Parameters.AddWithValue("$a", from.ToString("O"));
-            cmd.Parameters.AddWithValue("$b", to.ToString("O"));
+            cmd.Parameters.AddWithValue("$a", Db.Ts(from));
+            cmd.Parameters.AddWithValue("$b", Db.Ts(to));
             using var r = cmd.ExecuteReader();
             long i = 0;
             while (r.Read())
             {
                 if (i++ % step != 0) continue;
-                time.Add(DateTime.Parse(r.GetString(0)));
+                time.Add(Db.ParseTs(r.GetString(0)));
                 for (int c = 0; c < columns.Count; c++) vals[c].Add(r.IsDBNull(c + 1) ? double.NaN : r.GetDouble(c + 1));
             }
         }
@@ -146,7 +148,7 @@ public sealed class TrendLog : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.CommandText = "DELETE FROM trend WHERE time < $t";
-            cmd.Parameters.AddWithValue("$t", DateTime.Now.AddDays(-keepDays).ToString("O"));
+            cmd.Parameters.AddWithValue("$t", Db.Ts(DateTime.Now.AddDays(-keepDays)));
             cmd.ExecuteNonQuery();
         }
     }
