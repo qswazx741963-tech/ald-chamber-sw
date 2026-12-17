@@ -115,13 +115,24 @@ public sealed class OverviewView : Control
 
     public OverviewView() { ClipToBounds = true; }
 
+    /// <summary>要畫的範圍（設計座標）：Loadlock 頁只畫 Loadlock、SV、LL 粗抽 / 洩壓、LL−PM 壓差那一段。</summary>
+    private Rect ViewRect => Scope == OverviewScope.Loadlock ? new Rect(24, 236, 336, 414) : new Rect(0, 0, W, H);
+
+    /// <summary>縮放倍率與平移（ViewRect 等比縮放置中）。</summary>
+    private (double K, double Tx, double Ty) Fit(Rect b)
+    {
+        var v = ViewRect;
+        double k = Math.Min(b.Width / v.Width, b.Height / v.Height);
+        return (k, (b.Width - v.Width * k) / 2 - v.X * k, (b.Height - v.Height * k) / 2 - v.Y * k);
+    }
+
     /// <summary>畫面座標 → 設計座標（跟 Render 用同一個縮放）。</summary>
     private Point ToDesign(Point p)
     {
         var b = Bounds;
-        double k = Math.Min(b.Width / W, b.Height / H);
+        var (k, tx, ty) = Fit(b);
         if (k <= 0) return new Point(-1, -1);
-        return new Point((p.X - (b.Width - W * k) / 2) / k, (p.Y - (b.Height - H * k) / 2) / k);
+        return new Point((p.X - tx) / k, (p.Y - ty) / k);
     }
 
     private string? HitAt(Point screen)
@@ -173,19 +184,18 @@ public sealed class OverviewView : Control
         var b = Bounds;
         ctx.FillRectangle(Bg, new Rect(b.Size));
         if (_m is null || b.Width < 50 || b.Height < 50) return;
-        double k = Math.Min(b.Width / W, b.Height / H);
-        var origin = new Point((b.Width - W * k) / 2, (b.Height - H * k) / 2);
-        using (ctx.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(origin.X, origin.Y)))
+        var (k, tx, ty) = Fit(b);
+        using (ctx.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(tx, ty)))
+        using (ctx.PushClip(ViewRect))
         {
             Draw(ctx, _m);
-            // 不屬於這一頁的部分蓋一層半透明底色（只看狀態、不能點）
-            if (Scope == OverviewScope.Loadlock)
+            // PM 頁：Loadlock 部分蓋一層半透明底色（只看狀態、不能點）。LL 頁直接裁掉 PM 部分（使用者 12-17）
+            if (Scope == OverviewScope.Loadlock)   // 裁掉的管路往哪裡去
             {
-                ctx.FillRectangle(Fade, new Rect(0, 0, 322, 248));
-                ctx.FillRectangle(Fade, new Rect(322, 0, W - 322, 440));
-                ctx.FillRectangle(Fade, new Rect(384, 440, W - 384, H - 440));   // 留下 LL−PM 壓差框
+                ctx.FillRectangle(Bg, new Rect(320.5, 258, 42, 168));   // PM 腔體邊緣不要露出來
+                TextM(ctx, "→ Dry Pump（共用）", 356, 628, 10, Dim, align: 1);
             }
-            else if (Scope == OverviewScope.Pm)
+            if (Scope == OverviewScope.Pm)
             {
                 ctx.FillRectangle(Fade, new Rect(0, 248, 322, 192));
                 ctx.FillRectangle(Fade, new Rect(0, 440, 262, H - 440));

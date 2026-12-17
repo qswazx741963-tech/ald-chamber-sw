@@ -188,6 +188,7 @@ public partial class MainWindow
 
         C<TextBlock>("TxtUser").Text = _user is null ? "🔑 登入" : $"👤 {_user}（{Access.Text(_role)}）▾";
         C<Button>("BtnReset").IsEnabled = Can(Permission.Reset);
+        foreach (var b in new[] { "BtnLlPump", "BtnLlVent", "BtnSvOpen", "BtnSvClose" }) C<Button>(b).IsEnabled = Can(Permission.Loadlock) && !XferRunning && _auto?.State != SequencerState.Running && !BatchRunning;
         C<StackPanel>("PnlUsers").IsEnabled = Can(Permission.ManageUsers);
         C<TextBlock>("TxtMe").Text = _user is null ? "請先登入" : $"目前登入：{_user}（{Access.Text(_role)}）"
             + (_defaultPw ? "\n⚠ admin 還是出廠預設密碼，請盡快變更（使用者鈕 → 變更密碼）" : "");

@@ -64,6 +64,7 @@ public partial class MainWindow
         C<TextBlock>("TxtLlBar").Text =
             $"壓力 {LlP(s)}  │ 晶圓 {WaferText(_wafers?.Loadlock, _wafers?.LoadlockId ?? "", LlStage)}  │ SV {SvText[(int)s.SlitValve % 6]}  │ 手臂 {s.ArmPosSteps}{(s.ArmMoving ? " 移動中" : "")}";
         C<TextBlock>("TxtLlLock").Text = LoadlockLockText();
+        C<WrapPanel>("PnlLlButtons").IsEnabled = LoadlockOpAllowed;
 
         // PM 狀態列：狀態 / 配方 / 步驟 / 剩餘 / 晶圓
         var (pmState, pmH) = PmStateText(s, run);
