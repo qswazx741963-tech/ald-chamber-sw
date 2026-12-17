@@ -114,6 +114,11 @@ internal sealed class FakeMachine : IMachine, IHeaterReadback
     public Task HeaterHomeAsync(ushort sp, CancellationToken ct = default) { HeaterPos = 0; Log.Add("HEATER HOME"); return Task.CompletedTask; }
     public Task HeaterMoveAsync(int t, ushort sp, CancellationToken ct = default) { HeaterPos = t; Log.Add($"HEATER {t}"); return Task.CompletedTask; }
     public void SetWaferLift(bool up) { if (!LiftStuck) LiftUp = up; Log.Add(up ? "LIFT UP" : "LIFT DOWN"); }
+    // 控壓閥（2026-12-17）
+    public bool TvEnabled;
+    public readonly List<ThrottleSetting> Throttles = new();
+    public bool ThrottleValveEnabled => TvEnabled;
+    public void SetThrottleValve(ThrottleSetting s) => Throttles.Add(s);
 }
 
 public class SequencerTests

@@ -19,8 +19,9 @@ public static class DataFormat
 
     /// <summary>配方：1 = 單一 "ald"（舊）/ 無版本欄位；2 = 多段 "segments" + 版本欄位；3 = 加 "processType"（PEALD / O3）；
     /// 4 = 步驟清單 "steps"（抽真空 / 確認溫度 / 通氣 / ALD / 回填，2026-11-24 人機配方表改版）；
-    /// 5 = 通用步驟（end / pumping / valves / purge / rf / o3Pct 每步自由設定）+ 重複區段 "loops"，ALD 步驟展開成區段（2026-12-17）。</summary>
-    public const int Recipe = 5;
+    /// 5 = 通用步驟（end / pumping / valves / purge / rf / o3Pct 每步自由設定）+ 重複區段 "loops"，ALD 步驟展開成區段（2026-12-17）；
+    /// 6 = 步驟加 "throttle"（控壓閥 mode / value，沒有 = 沿用，2026-12-17）。第 5 版直接讀（沒有欄位 = 沿用）。</summary>
+    public const int Recipe = 6;
     public const int MachineConfig = 1;
     public const int WaferMap = 1;
     public const int HeaterPreset = 1;

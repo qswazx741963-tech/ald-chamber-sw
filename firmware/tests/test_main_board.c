@@ -7,11 +7,13 @@
 #include "interlock.h"
 #include "ll_gateway.h"
 #include "slk_link.h"
+#include "tv_link.h"
 #include <string.h>
 #include "main_app.h"
 #include "reg_image.h"
 #include "registers_main.h"
 #include "registers_process.h"
+#include "registers_vacuum.h"
 #include "unit.h"
 #include <limits.h>
 
@@ -565,6 +567,159 @@ static void test_main_reset_safe_line(void)
     CHECK(!fake_safe_pulled);
 }
 
+/* ------------------------------------------------------------ 控壓閥 IQ+（2026-12-17） */
+static void test_tv_link(void)
+{
+    fake_reset();
+    tv_link_t t;
+    tv_init(&t);
+    /* 解析：R5 回 % 滿刻度、R6 回開度 */
+    CHECK(tv_parse_line(&t, "P+25.00", 10000));    CHECK_EQ(t.pres_mtorr, 2500);
+    CHECK(tv_parse_line(&t, "p+2.5", 10000));      CHECK_EQ(t.pres_mtorr, 250);
+    CHECK(tv_parse_line(&t, "V+045.67", 10000));   CHECK_EQ(t.pos_x10, 456);
+    CHECK(!tv_parse_line(&t, "P+", 10000));
+    CHECK(!tv_parse_line(&t, "P+1x", 10000));
+    CHECK(!tv_parse_line(&t, "S1+0050", 10000));   /* 不認得的回覆略過 */
+
+    /* 第一圈先送命令；之後輪流問 R5 / R6 */
+    tv_init(&t);
+    fake_now = 1000;
+    tv_step(&t, MAIN_HR_TV_MODE_PRESSURE, 0, 2000, 10000, fake_now);   /* 2 Torr / 10 Torr = 20 % */
+    CHECK(strstr(fake_tv_tx, "T11\rS20.00\rD1\r") != NULL);
+    CHECK(fake_uart_tx[0] == 0);                                        /* 不會送到 Loadlock 那個埠 */
+    fake_tv_tx[0] = 0;
+    fake_now += TV_POLL_MS; tv_step(&t, MAIN_HR_TV_MODE_PRESSURE, 0, 2000, 10000, fake_now);
+    CHECK(!strcmp(fake_tv_tx, "R5\r"));
+    CHECK(!tv_online(&t, fake_now));
+    fake_tv_rx_push("P+19.80\r\n");
+    fake_now += TV_POLL_MS; tv_step(&t, MAIN_HR_TV_MODE_PRESSURE, 0, 2000, 10000, fake_now);
+    CHECK(tv_online(&t, fake_now));
+    CHECK_EQ(t.pres_mtorr, 1980);
+    CHECK(strstr(fake_tv_tx, "R6\r") != NULL);
+    /* 模式改變馬上送；位置 45.6 % */
+    fake_tv_tx[0] = 0;
+    fake_now += 10; tv_step(&t, MAIN_HR_TV_MODE_POSITION, 456, 0, 10000, fake_now);
+    CHECK(!strcmp(fake_tv_tx, "V45.6\r"));
+    /* 壓力設定值超過滿刻度 → 限 100 % */
+    fake_tv_tx[0] = 0;
+    fake_now += 10; tv_step(&t, MAIN_HR_TV_MODE_PRESSURE, 0, 20000, 10000, fake_now);
+    CHECK(strstr(fake_tv_tx, "S100.00") != NULL);
+    /* 沒變也定期重送 */
+    fake_tv_tx[0] = 0;
+    fake_now += TV_RESEND_MS; tv_step(&t, MAIN_HR_TV_MODE_PRESSURE, 0, 20000, 10000, fake_now);
+    CHECK(strstr(fake_tv_tx, "S100.00") != NULL);
+    /* 超過 TV_ONLINE_MS 沒回覆 → 離線 */
+    CHECK(!tv_online(&t, fake_now + TV_ONLINE_MS + 1));
+    /* 太長的行整行丟掉 */
+    fake_tv_rx_push("P+11111111111111111111111111111111111111.00\r\nV+010.00\r\n");
+    fake_now += 10; tv_step(&t, MAIN_HR_TV_MODE_OPEN, 0, 0, 10000, fake_now);
+    CHECK_EQ(t.pos_x10, 100);
+    CHECK_EQ(t.pres_mtorr, 1980);
+}
+
+/* 主迴圈：控壓閥互鎖（vent 強制關 + 硬線、安全狀態強制開）與氣體偵測器進安全狀態 */
+static void ipc_tick(int n) { for (int i = 0; i < n; i++) { fake_now += 10; hr_slot(0)[COM_HR_HEARTBEAT]++; main_app_loop(); } }
+
+static void test_main_tv_and_gas(void)
+{
+    fake_reset();
+    fake_di[0] = true;   /* EMO OK */
+    main_app_init(&fake_bus);
+    uint16_t *hr0 = hr_slot(0), *ir0 = ir_slot(0);
+    /* 預設：控壓閥沒啟用 → 不送任何東西 */
+    ipc_tick(20);
+    CHECK(fake_tv_tx[0] == 0);
+    CHECK_EQ(ir0[MAIN_IR_TV_STATUS], 0);
+    CHECK_EQ(reg_get_i32(&hr0[MAIN_HR_TV_GAUGE_FS_MTORR]), 10000);   /* 預設 10 Torr CDG */
+
+    /* 先解除安全狀態 */
+    hr0[COM_HR_COMMAND] = COM_HR_COMMAND_RESET_ALARM;
+    ipc_tick(10);
+    CHECK(ir0[MAIN_IR_SYS_STATE] != MAIN_IR_SYS_STATE_SAFE);
+
+    /* 啟用、IPC 要定壓力 1 Torr */
+    hr0[MAIN_HR_TV_ENABLE] = MAIN_HR_TV_ENABLE_ENABLED;
+    hr0[MAIN_HR_TV_MODE] = MAIN_HR_TV_MODE_PRESSURE;
+    hr0[MAIN_HR_TV_SP_PRESSURE] = 1000;
+    ipc_tick(1);
+    CHECK(strstr(fake_tv_tx, "S10.00") != NULL);
+    CHECK_EQ(ir0[MAIN_IR_TV_MODE_OUT], MAIN_HR_TV_MODE_PRESSURE);
+    CHECK(ir0[MAIN_IR_TV_STATUS] & (1u << MAIN_IR_TV_STATUS_BIT_ENABLED));
+    CHECK_EQ(ir0[MAIN_IR_TV_PRESSURE], 0xFFFFu);                       /* 還沒收到回覆 */
+    fake_tv_rx_push("P+9.50\r\nV+030.00\r\n");
+    ipc_tick(1);
+    CHECK(ir0[MAIN_IR_TV_STATUS] & (1u << MAIN_IR_TV_STATUS_BIT_ONLINE));
+    CHECK_EQ(ir0[MAIN_IR_TV_PRESSURE], 950);
+    CHECK_EQ(ir0[MAIN_IR_TV_POSITION], 300);
+    CHECK(!fake_do[6]);
+
+    /* Fault Status Out 高 → 狀態位元 */
+    fake_di[2] = true; ipc_tick(1);
+    CHECK(ir0[MAIN_IR_TV_STATUS] & (1u << MAIN_IR_TV_STATUS_BIT_FAULT));
+    fake_di[2] = false;
+
+    /* 氣體偵測 1 台：正常時三點都是高 */
+    hr0[MAIN_HR_GAS_UNITS] = 1;
+    fake_di[3] = fake_di[4] = fake_di[5] = true;
+    ipc_tick(5);
+    CHECK_EQ(ir0[MAIN_IR_GAS_DI], 0);
+    CHECK(ir0[MAIN_IR_SYS_STATE] != MAIN_IR_SYS_STATE_SAFE);
+    /* AL1：不進安全狀態，但擋開始製程 */
+    fake_di[3] = false;
+    ipc_tick(100);
+    CHECK_EQ(ir0[MAIN_IR_GAS_DI], 1u << MAIN_IR_GAS_DI_BIT_U1_AL1);
+    CHECK(ir0[MAIN_IR_SYS_STATE] != MAIN_IR_SYS_STATE_SAFE);
+    hr_slot(PROC_DEFAULT_SLOT)[COM_HR_COMMAND] = COM_HR_COMMAND_START;
+    ipc_tick(1);
+    CHECK(ir0[MAIN_IR_IL_DENY2] & (1u << MAIN_IR_IL_DENY2_BIT_GAS_ALARM));
+    CHECK_EQ(ir0[MAIN_IR_IL_DENY_ACTION], IL_ACT_PM_PROCESS);
+    fake_di[3] = true;
+
+    /* AL2 短暫抖動（< 500 ms）→ 不動作 */
+    fake_di[4] = false; ipc_tick(20); fake_di[4] = true; ipc_tick(1);
+    CHECK(ir0[MAIN_IR_SYS_STATE] != MAIN_IR_SYS_STATE_SAFE);
+    /* AL2 持續 → 安全狀態、控壓閥強制全開 */
+    fake_di[4] = false; ipc_tick(60);
+    CHECK_EQ(ir0[MAIN_IR_SYS_STATE], MAIN_IR_SYS_STATE_SAFE);
+    CHECK(ir0[MAIN_IR_GAS_DI] & (1u << MAIN_IR_GAS_DI_BIT_TRIP));
+    CHECK(fake_safe_pulled);
+    CHECK_EQ(ir0[MAIN_IR_TV_MODE_OUT], MAIN_HR_TV_MODE_OPEN);
+    CHECK(ir0[MAIN_IR_TV_STATUS] & (1u << MAIN_IR_TV_STATUS_BIT_FORCED_OPEN));
+    /* 警報還在 → RESET 無效 */
+    hr0[COM_HR_COMMAND] = COM_HR_COMMAND_RESET_ALARM;
+    ipc_tick(10);
+    CHECK_EQ(ir0[MAIN_IR_SYS_STATE], MAIN_IR_SYS_STATE_SAFE);
+    /* 警報消失也要 RESET 才解除 */
+    fake_di[4] = true; ipc_tick(10);
+    CHECK_EQ(ir0[MAIN_IR_SYS_STATE], MAIN_IR_SYS_STATE_SAFE);
+    hr0[COM_HR_COMMAND] = COM_HR_COMMAND_RESET_ALARM;
+    ipc_tick(10);
+    CHECK(ir0[MAIN_IR_SYS_STATE] != MAIN_IR_SYS_STATE_SAFE);
+    CHECK_EQ(ir0[MAIN_IR_TV_MODE_OUT], MAIN_HR_TV_MODE_PRESSURE);
+    /* Fault（斷線讀到低）也進安全狀態 */
+    fake_di[5] = false; ipc_tick(60);
+    CHECK_EQ(ir0[MAIN_IR_SYS_STATE], MAIN_IR_SYS_STATE_SAFE);
+    fake_di[5] = true;
+    /* 第 2 台沒設定 → 它的 DI 不看 */
+    CHECK(!(ir0[MAIN_IR_GAS_DI] & (1u << MAIN_IR_GAS_DI_BIT_U2_AL2)));
+    /* PM vent 中 → 強制關（vent 優先於安全狀態的全開），硬線 Close Valve In 也拉 */
+    ir_slot(VAC_DEFAULT_SLOT)[VAC_IR_DO_FB] |= 1u << VAC_IR_DO_FB_BIT_CHAMBER_VENT;
+    fake_tv_tx[0] = 0;
+    ipc_tick(1);
+    CHECK_EQ(ir0[MAIN_IR_TV_MODE_OUT], MAIN_HR_TV_MODE_CLOSE);
+    CHECK(ir0[MAIN_IR_TV_STATUS] & (1u << MAIN_IR_TV_STATUS_BIT_FORCED_CLOSE));
+    CHECK(fake_do[6]);
+    CHECK(strstr(fake_tv_tx, "C\r") != NULL);
+    ir_slot(VAC_DEFAULT_SLOT)[VAC_IR_DO_FB] = 0;
+    ipc_tick(1);
+    CHECK(!fake_do[6]);
+    /* 停用 → 硬線放開、不再送命令 */
+    hr0[MAIN_HR_TV_ENABLE] = MAIN_HR_TV_ENABLE_DISABLED;
+    ipc_tick(1); fake_tv_tx[0] = 0; ipc_tick(30);
+    CHECK(fake_tv_tx[0] == 0);
+    CHECK_EQ(ir0[MAIN_IR_TV_POSITION], 0xFFFFu);
+}
+
 int main(void)
 {
     RUN(test_bp_id);
@@ -586,6 +741,8 @@ int main(void)
     RUN(test_ecat_pdo);
     RUN(test_main_loop_safe_without_ipc);
     RUN(test_main_reset_safe_line);
+    RUN(test_tv_link);
+    RUN(test_main_tv_and_gas);
     printf("主控板：%d 項檢查，%d 項失敗\n", g_checks, g_fail);
     return g_fail != 0;
 }

@@ -24,6 +24,8 @@ typedef struct {
     bool  ll_gauge_broken;        /* SLK 壓力計斷線（讀成 -1） */
     float pm_leak_torr_l_s;       /* PM 漏氣量（Torr·L/s），預設 1e-5 */
     float foreline_load_torr;     /* 共用前級管額外壓力（模擬製程氣量大 / Dry pump 抽不動），預設 0 */
+    bool  gas_al1[3], gas_al2[3], gas_fault[3];   /* Midas-M 1~3 號的繼電器狀態（true = 警報 / 故障） */
+    bool  tv_fault;               /* 控壓閥 IQ+ Fault Status Out */
 } vm_knobs_t;
 
 /* 物理狀態（給測試 / 除錯看） */
@@ -33,6 +35,7 @@ typedef struct {
     float   temp_c[16];
     float   mfc_sccm[8];
     bool    drypump_running;
+    float   tv_pos;              /* 控壓閥開度 0~1 */
     int     sv_state;             /* SLK_SV_*（slk_link.h） */
     int32_t arm_pos;
     bool    ll_rough, ll_vent;

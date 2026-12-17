@@ -2,7 +2,7 @@
  * ecat_igh.c — IgH EtherLAB 主站（需要 Linux + ec_master 核心模組 + libethercat）
  *
  * 只接一台從站：主控板（位置 0，Vendor / Product 見 pdo_map.h）。
- * RxPDO 0x1600 = 0x7000:1..N（HR），TxPDO 0x1A00 = 0x6000:1..M（IR），每個 16 bit。
+ * RxPDO 0x1600+k = 0x7000+k:1..254（HR），TxPDO 0x1A00+k = 0x6000+k:1..254（IR），每個 16 bit（超過 254 個拆成多個 PDO）。
  * SM2 開看門狗：主站停止送資料 → 主控板的 SSC 掉出 OP → 主控板進安全狀態。
  */
 #ifdef HAVE_IGH
@@ -19,19 +19,30 @@ static unsigned s_off_rx, s_off_tx;
 
 static ec_pdo_entry_info_t s_rx_entries[ALD_PDO_RX_WORDS];
 static ec_pdo_entry_info_t s_tx_entries[ALD_PDO_TX_WORDS];
-static ec_pdo_info_t s_pdos[2];
+static ec_pdo_info_t s_rx_pdos[ALD_PDO_RX_PDO_COUNT];
+static ec_pdo_info_t s_tx_pdos[ALD_PDO_TX_PDO_COUNT];
+
+/* 第 i 個 word → 第 i / 254 個 PDO 的 subindex i % 254 + 1 */
+static void build_pdos(ec_pdo_entry_info_t *ent, ec_pdo_info_t *pdos, unsigned words, uint16_t obj, uint16_t index)
+{
+    for (unsigned i = 0; i < words; i++)
+        ent[i] = (ec_pdo_entry_info_t){ (uint16_t)(obj + i / ALD_PDO_MAX_ENTRIES), (uint8_t)(i % ALD_PDO_MAX_ENTRIES + 1), 16 };
+    for (unsigned k = 0; k * ALD_PDO_MAX_ENTRIES < words; k++) {
+        unsigned n = words - k * ALD_PDO_MAX_ENTRIES;
+        if (n > ALD_PDO_MAX_ENTRIES) n = ALD_PDO_MAX_ENTRIES;
+        pdos[k] = (ec_pdo_info_t){ (uint16_t)(index + k), n, &ent[k * ALD_PDO_MAX_ENTRIES] };
+    }
+}
 static ec_sync_info_t s_syncs[5];
 
 static bool igh_open(void)
 {
-    for (unsigned i = 0; i < ALD_PDO_RX_WORDS; i++) s_rx_entries[i] = (ec_pdo_entry_info_t){ ALD_PDO_RX_OBJ, (uint8_t)(i + 1), 16 };
-    for (unsigned i = 0; i < ALD_PDO_TX_WORDS; i++) s_tx_entries[i] = (ec_pdo_entry_info_t){ ALD_PDO_TX_OBJ, (uint8_t)(i + 1), 16 };
-    s_pdos[0] = (ec_pdo_info_t){ ALD_PDO_RX_INDEX, ALD_PDO_RX_WORDS, s_rx_entries };
-    s_pdos[1] = (ec_pdo_info_t){ ALD_PDO_TX_INDEX, ALD_PDO_TX_WORDS, s_tx_entries };
+    build_pdos(s_rx_entries, s_rx_pdos, ALD_PDO_RX_WORDS, ALD_PDO_RX_OBJ, ALD_PDO_RX_INDEX);
+    build_pdos(s_tx_entries, s_tx_pdos, ALD_PDO_TX_WORDS, ALD_PDO_TX_OBJ, ALD_PDO_TX_INDEX);
     s_syncs[0] = (ec_sync_info_t){ 0, EC_DIR_OUTPUT, 0, NULL, EC_WD_DISABLE };
     s_syncs[1] = (ec_sync_info_t){ 1, EC_DIR_INPUT, 0, NULL, EC_WD_DISABLE };
-    s_syncs[2] = (ec_sync_info_t){ 2, EC_DIR_OUTPUT, 1, &s_pdos[0], EC_WD_ENABLE };
-    s_syncs[3] = (ec_sync_info_t){ 3, EC_DIR_INPUT, 1, &s_pdos[1], EC_WD_DISABLE };
+    s_syncs[2] = (ec_sync_info_t){ 2, EC_DIR_OUTPUT, ALD_PDO_RX_PDO_COUNT, s_rx_pdos, EC_WD_ENABLE };
+    s_syncs[3] = (ec_sync_info_t){ 3, EC_DIR_INPUT, ALD_PDO_TX_PDO_COUNT, s_tx_pdos, EC_WD_DISABLE };
     s_syncs[4] = (ec_sync_info_t){ 0xff };
 
     if (!(s_master = ecrt_request_master(0))) { fprintf(stderr, "ecat: 取不到 master 0（ec_master 模組有載入嗎？）\n"); return false; }

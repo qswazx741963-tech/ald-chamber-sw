@@ -43,6 +43,26 @@ public sealed record MachineSnapshot
     public bool DryPumpAlarm { get; init; }
     public bool TurboAlarm { get; init; }
 
+    // 控壓閥（主控板 IR TV_*，2026-12-17）
+    public bool TvEnabled { get; init; }
+    public bool TvOnline { get; init; }
+    public bool TvFault { get; init; }
+    /// <summary>主控板蓋掉 IPC 命令：PM vent 中強制關 / 安全狀態強制全開。</summary>
+    public bool TvForcedClose { get; init; }
+    public bool TvForcedOpen { get; init; }
+    /// <summary>主控板實際送出的模式。</summary>
+    public ThrottleMode TvModeOut { get; init; }
+    public double TvPressureTorr { get; init; } = double.NaN;
+    public double TvPositionPct { get; init; } = double.NaN;
+
+    // 氣體偵測器（Midas-M）：繼電器硬線（主控板 IR GAS_DI），index = 台號 - 1
+    public GasRelayState[] GasRelays { get; init; } = new GasRelayState[3];
+    /// <summary>主控板已因 AL2 / Fault 進安全狀態（條件消失前 Reset 無效）。</summary>
+    public bool GasTrip { get; init; }
+    /// <summary>Modbus TCP 讀到的濃度（MachineService 併進來；沒裝 / 沒設 IP = 空）。</summary>
+    public IReadOnlyList<GasDetectorReading> GasReadings { get; init; } = Array.Empty<GasDetectorReading>();
+    public bool AnyGasRelay => GasRelays.Any(g => g.Any);
+
     // 槽 1 製程板
     public bool Rf1PowerCableOk { get; init; }
     public bool Rf1MatchCableOk { get; init; }

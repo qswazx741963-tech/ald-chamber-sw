@@ -38,6 +38,7 @@ public static class DenyReasons
         [Deny2.ForelineHigh] = "前級壓力過高：已隔離 Turbo（關前級閥），GV 不准開，製程抽氣照常",
         [Deny2.ForelineTrip] = "防 Turbo 回壓跳脫：已關 GV、停 Turbo（排除原因後關掉 Turbo 再重新啟動）",
         [Deny2.PmPresHigh] = "腔體壓力太高，不准開 Turbo GV（先粗抽到切換壓力以下）",
+        [Deny2.GasAlarm] = "氣體偵測器警報中，不准開始製程",
     };
 
     public static string Describe(uint bits)

@@ -10,6 +10,7 @@ typedef struct {
     float temp_c[16], mfc_mv[8];
     /* Loadlock（SLK 模擬維護） */
     float ll_torr;
+    float tv_pos;                 /* 控壓閥開度 0~1（tv_emu.c），裝在 Chamber 粗抽管 */
     bool  sv_open_fully;          /* SV 全開：兩邊導通 */
 } world_t;
 
@@ -26,3 +27,7 @@ int  slk_emu_sv_state(void);
 int32_t slk_emu_arm_pos(void);
 bool slk_emu_rough(void);
 bool slk_emu_vent(void);
+
+void tv_emu_init(void);
+void tv_emu_rx(const char *s, uint16_t len);
+void tv_emu_step(float dt, bool force_close);

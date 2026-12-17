@@ -49,15 +49,37 @@
 #define MAIN_IR_IL_DENY2_BIT_FORELINE_HIGH           6u
 #define MAIN_IR_IL_DENY2_BIT_FORELINE_TRIP           7u
 #define MAIN_IR_IL_DENY2_BIT_PM_PRES_HIGH            8u
+#define MAIN_IR_IL_DENY2_BIT_GAS_ALARM               9u
 #define MAIN_IR_DO_OUT                               16u  /* u16 */
 #define MAIN_IR_DO_OUT_BIT_BUZZER                    0u
 #define MAIN_IR_DO_OUT_BIT_TOWER_RED                 1u
 #define MAIN_IR_DO_OUT_BIT_TOWER_YELLOW              2u
 #define MAIN_IR_DO_OUT_BIT_TOWER_GREEN               3u
 #define MAIN_IR_DO_OUT_BIT_TOWER_BLUE                4u
+#define MAIN_IR_GAS_DI                               17u  /* u16 */
+#define MAIN_IR_GAS_DI_BIT_U1_AL1                    0u
+#define MAIN_IR_GAS_DI_BIT_U1_AL2                    1u
+#define MAIN_IR_GAS_DI_BIT_U1_FAULT                  2u
+#define MAIN_IR_GAS_DI_BIT_U2_AL1                    3u
+#define MAIN_IR_GAS_DI_BIT_U2_AL2                    4u
+#define MAIN_IR_GAS_DI_BIT_U2_FAULT                  5u
+#define MAIN_IR_GAS_DI_BIT_U3_AL1                    6u
+#define MAIN_IR_GAS_DI_BIT_U3_AL2                    7u
+#define MAIN_IR_GAS_DI_BIT_U3_FAULT                  8u
+#define MAIN_IR_GAS_DI_BIT_TRIP                      9u
 #define MAIN_IR_TV_PRESSURE                          30u  /* u16 [Torr] scale 0.001 */
 #define MAIN_IR_TV_POSITION                          31u  /* u16 [%] scale 0.1 */
 #define MAIN_IR_TV_STATUS                            32u  /* u16 */
+#define MAIN_IR_TV_STATUS_BIT_ONLINE                 0u
+#define MAIN_IR_TV_STATUS_BIT_FAULT                  1u
+#define MAIN_IR_TV_STATUS_BIT_FORCED_CLOSE           2u
+#define MAIN_IR_TV_STATUS_BIT_FORCED_OPEN            3u
+#define MAIN_IR_TV_STATUS_BIT_ENABLED                4u
+#define MAIN_IR_TV_MODE_OUT                          33u  /* u16 */
+#define MAIN_IR_TV_MODE_OUT_OPEN                     0u
+#define MAIN_IR_TV_MODE_OUT_CLOSE                    1u
+#define MAIN_IR_TV_MODE_OUT_POSITION                 2u
+#define MAIN_IR_TV_MODE_OUT_PRESSURE                 3u
 #define MAIN_IR_RF_FWD_W                             40u  /* u16 x2 [W] */
 #define MAIN_IR_RF_FWD_W_COUNT                       2u
 #define MAIN_IR_RF_REF_W                             42u  /* u16 x2 [W] */
@@ -127,7 +149,7 @@
 #define MAIN_IR_FL_STATE_TRIP                        2u
 
 /* ---- Holding Register (FC03/FC06/FC16)（區內位址；共用表頭見 COM_HR_*） */
-#define MAIN_HR_SIZE 178u
+#define MAIN_HR_SIZE 182u
 #define MAIN_HR_DO_CMD                               10u  /* u16 */
 #define MAIN_HR_DO_CMD_BIT_BUZZER                    0u
 #define MAIN_HR_DO_CMD_BIT_TOWER_RED                 1u
@@ -145,6 +167,12 @@
 #define MAIN_HR_TV_SP_PRESSURE                       22u  /* u16 [Torr] scale 0.001 */
 #define MAIN_HR_TV_SP_PRESSURE_MIN_RAW               0
 #define MAIN_HR_TV_SP_PRESSURE_MAX_RAW               10000
+#define MAIN_HR_TV_ENABLE                            23u  /* u16 */
+#define MAIN_HR_TV_ENABLE_DISABLED                   0u
+#define MAIN_HR_TV_ENABLE_ENABLED                    1u
+#define MAIN_HR_TV_GAUGE_FS_MTORR                    24u  /* i32 [mTorr] */
+#define MAIN_HR_TV_GAUGE_FS_MTORR_MIN_RAW            100
+#define MAIN_HR_TV_GAUGE_FS_MTORR_MAX_RAW            1000000
 #define MAIN_HR_RF_ON                                30u  /* u16 */
 #define MAIN_HR_RF_ON_BIT_RF1                        0u
 #define MAIN_HR_RF_ON_BIT_RF2                        1u
@@ -240,3 +268,9 @@
 #define MAIN_HR_IL_GV_MAX_MTORR                      177u  /* u16 [mTorr] */
 #define MAIN_HR_IL_GV_MAX_MTORR_MIN_RAW              0
 #define MAIN_HR_IL_GV_MAX_MTORR_MAX_RAW              60000
+#define MAIN_HR_GAS_UNITS                            180u  /* u16 */
+#define MAIN_HR_GAS_UNITS_MIN_RAW                    0
+#define MAIN_HR_GAS_UNITS_MAX_RAW                    3
+#define MAIN_HR_GAS_DEBOUNCE_MS                      181u  /* u16 [ms] */
+#define MAIN_HR_GAS_DEBOUNCE_MS_MIN_RAW              0
+#define MAIN_HR_GAS_DEBOUNCE_MS_MAX_RAW              5000

@@ -214,6 +214,44 @@ int main(void)
     HR(0, MAIN_HR_IL_FORELINE_OFF_MAX_S) = 60;
     HR(3, VAC_HR_DO_CMD) &= (uint16_t)~(1u << VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH);
 
+    printf("- 控壓閥（2026-12-17）：Dry pump 直抽、進氣 1 Torr·L/s，定壓 1 Torr\n");
+    HR(0, MAIN_HR_TV_ENABLE) = MAIN_HR_TV_ENABLE_ENABLED;
+    HR(0, MAIN_HR_TV_MODE) = MAIN_HR_TV_MODE_PRESSURE;
+    HR(0, MAIN_HR_TV_SP_PRESSURE) = 1000;
+    vm_knobs()->pm_leak_torr_l_s = 1.0f;
+    HR(3, VAC_HR_DO_CMD) |= 1u << VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH;
+    run(30000);
+    vm_view(&v);
+    printf("    （PM %.3f Torr，閥開度 %.0f %%，IR 壓力 %u mTorr、開度 %u‰）\n", v.pm_torr, v.tv_pos * 100, IR(0, MAIN_IR_TV_PRESSURE), IR(0, MAIN_IR_TV_POSITION));
+    CHECK(IR(0, MAIN_IR_TV_STATUS) & (1u << MAIN_IR_TV_STATUS_BIT_ONLINE));
+    CHECK(v.pm_torr > 0.85f && v.pm_torr < 1.15f);
+    CHECK(v.tv_pos > 0.05f && v.tv_pos < 0.6f);
+    CHECK(IR(0, MAIN_IR_TV_PRESSURE) > 850 && IR(0, MAIN_IR_TV_PRESSURE) < 1150);
+
+    printf("- 氣體偵測器 1 台：AL1 只擋開始製程；AL2 → 安全狀態、控壓閥強制全開\n");
+    HR(0, MAIN_HR_GAS_UNITS) = 1;
+    vm_knobs()->gas_al1[0] = true;
+    run(1000);
+    CHECK(IR(0, MAIN_IR_SYS_STATE) != MAIN_IR_SYS_STATE_SAFE);
+    CHECK(IR(0, MAIN_IR_GAS_DI) == (1u << MAIN_IR_GAS_DI_BIT_U1_AL1));
+    vm_knobs()->gas_al2[0] = true;
+    run(5000);
+    vm_view(&v);
+    CHECK(IR(0, MAIN_IR_SYS_STATE) == MAIN_IR_SYS_STATE_SAFE);
+    CHECK(IR(0, MAIN_IR_TV_MODE_OUT) == MAIN_HR_TV_MODE_OPEN);
+    CHECK(v.tv_pos > 0.95f);
+    vm_knobs()->gas_al1[0] = vm_knobs()->gas_al2[0] = false;
+    run(500);
+    reset_all();
+    CHECK(IR(0, MAIN_IR_SYS_STATE) != MAIN_IR_SYS_STATE_SAFE);
+    HR(0, MAIN_HR_GAS_UNITS) = 0;
+    HR(0, MAIN_HR_TV_MODE) = MAIN_HR_TV_MODE_OPEN;                 /* 停用前先全開（閥自己會維持最後的命令） */
+    run(1500);
+    HR(0, MAIN_HR_TV_ENABLE) = MAIN_HR_TV_ENABLE_DISABLED;
+    run(100);
+    vm_knobs()->pm_leak_torr_l_s = 1e-5f;
+    HR(3, VAC_HR_DO_CMD) &= (uint16_t)~(1u << VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH);
+
     printf("- 加熱：Chamber upper 設 150 °C，10 分鐘內 > 140 °C、不超過 160 °C\n");
     HR(2, HEAT_HR_HEATER_SP + 6) = 1500;
     HR(2, HEAT_HR_HEATER_LIMIT + 6) = 3000;

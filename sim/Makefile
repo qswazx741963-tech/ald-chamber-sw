@@ -18,7 +18,7 @@ MAIN_SRC   = $(wildcard $(FW)/main_board/app/*.c) $(COMMON_SRC)
 EXEC_SRC   = $(wildcard $(FW)/exec_board/app/*.c) $(COMMON_SRC)
 MAIN_OBJ   = $(addprefix build/main/,$(notdir $(MAIN_SRC:.c=.o)))
 EXEC_OBJ   = $(addprefix build/exec/,$(notdir $(EXEC_SRC:.c=.o)))
-VM_OBJ     = build/vm.o build/plant.o build/slk_emu.o
+VM_OBJ     = build/vm.o build/plant.o build/slk_emu.o build/tv_emu.o
 HDRS       = $(wildcard *.h $(FW)/common/*.h $(FW)/common/registers/*.h $(FW)/*/app/*.h)
 
 vpath %.c $(FW)/common $(FW)/main_board/app $(FW)/exec_board/app
@@ -37,7 +37,7 @@ build/hal%.o: sim_hal.c $(HDRS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -DSIM_NODE=$* -c $< -o $@
 
-build/vm.o build/plant.o build/slk_emu.o: build/%.o: %.c $(HDRS)
+build/vm.o build/plant.o build/slk_emu.o build/tv_emu.o: build/%.o: %.c $(HDRS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INC) -c $< -o $@
 

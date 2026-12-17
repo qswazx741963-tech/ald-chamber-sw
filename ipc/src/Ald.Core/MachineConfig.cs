@@ -25,6 +25,10 @@ public sealed record MachineConfig
     public ProcessHwConfig Process { get; init; } = new();
     public RecoveryConfig Recovery { get; init; } = new();
     public CanisterConfig Canister { get; init; } = new();
+    /// <summary>控壓閥（2026-12-17）。</summary>
+    public ThrottleValveConfig ThrottleValve { get; init; } = new();
+    /// <summary>氣體偵測器 Midas-M，0~3 台（筆數寫進主控板 HR GAS_UNITS，硬線 DI 依序對應 1~3 號）。</summary>
+    public List<GasDetectorConfig> GasDetectors { get; init; } = new();
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -86,6 +90,15 @@ public sealed record MachineConfig
         if (Canister.CoolBelowDegC is < 15 or > 200) yield return "canister.coolBelowDegC 需在 15–200";
         if (Canister.LeakMeasureS is < 10 or > 3600) yield return "canister.leakMeasureS 需在 10–3600";
         if (Gauges.Find(Gauges.PmInterlockGauge) is null) yield return $"gauges.pmInterlockGauge 指到不存在的壓力計 {Gauges.PmInterlockGauge}";
+        if (ThrottleValve.GaugeFullScaleTorr is < 0.1 or > 1000) yield return "throttleValve.gaugeFullScaleTorr 需在 0.1–1000";
+        if (ThrottleValve.AtSetpointTolPct is <= 0 or > 50) yield return "throttleValve.atSetpointTolPct 需在 0–50";
+        if (GasDetectors.Count > 3) yield return "gasDetectors 最多 3 台（主控板硬線 DI 只留 3 台）";
+        foreach (var (g, i) in GasDetectors.Select((g, i) => (g, i)))
+        {
+            if (g.Gases.Count > 4) yield return $"gasDetectors[{i}].gases 最多 4 個通道";
+            if (g.Port is < 1 or > 65535) yield return $"gasDetectors[{i}].port 需在 1–65535";
+            if (g.PollMs is < 200 or > 60000) yield return $"gasDetectors[{i}].pollMs 需在 200–60000";
+        }
     }
 
     /// <summary>互鎖預檢用的參數（同主控板 HR IL_*）。</summary>

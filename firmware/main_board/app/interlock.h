@@ -77,6 +77,8 @@ typedef struct {
     bool     pm_heater_moving;   /* Heater module 軸移動 / 回原點中 */
     bool     pm_at_transfer;     /* 交接位置：Heater module 在下位 + Wafer lift 停在上 / 下定位（不在中間） */
     /* 防 Turbo 回壓（2026-12-17） */
+    bool     gas_alarm;          /* 氣體偵測器任何一台 AL1 / AL2 / Fault（2026-12-17）：main_app 擋「開始製程」（PM-12）；
+                                    跑到一半遇到 AL1 不中斷（AL2 / Fault 由安全狀態處理） */
     uint16_t fl_state;           /* MAIN_IR_FL_STATE_*（main_app 依前級壓力、防彈跳時間、鎖住規則算好） */
     int32_t  gv_max_mtorr;       /* 開 Turbo GV 時 PM 壓力上限，0 = 不檢查 */
     /* 參數（HR IL_*） */

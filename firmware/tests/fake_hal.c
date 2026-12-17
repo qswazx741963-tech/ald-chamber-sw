@@ -6,11 +6,11 @@ uint32_t fake_now;
 bool fake_do[32], fake_di[32], fake_safe_line = true, fake_safe_pulled;
 uint16_t fake_ai[16];
 uint8_t fake_slot, fake_board_type;
-char fake_uart_tx[4096];
+char fake_uart_tx[4096], fake_tv_tx[4096];
 int fake_can_sent;
 
-static char rx_buf[4096];
-static size_t rx_head, rx_len;
+static char rx_buf[4096], tv_rx_buf[1024];
+static size_t rx_head, rx_len, tv_rx_head, tv_rx_len;
 static struct { uint16_t id; uint8_t d[64]; uint8_t len; } can_q[64];
 static int can_head, can_len;
 
@@ -26,8 +26,10 @@ void fake_reset(void)
     fake_safe_line = true;
     fake_safe_pulled = false;
     fake_uart_tx[0] = 0;
+    fake_tv_tx[0] = 0;
     fake_can_sent = 0;
     rx_head = rx_len = 0;
+    tv_rx_head = tv_rx_len = 0;
     memset(fake_tc_ok, 0, sizeof fake_tc_ok);
     memset(fake_step_busy, 0, sizeof fake_step_busy);
     memset(fake_step_fault, 0, sizeof fake_step_fault);
@@ -40,6 +42,14 @@ void fake_uart_rx_push(const char *s)
     size_t n = strlen(s);
     memcpy(rx_buf + rx_len, s, n);
     rx_len += n;
+}
+
+void fake_tv_rx_push(const char *s)
+{
+    size_t n = strlen(s);
+    if (tv_rx_len + n > sizeof tv_rx_buf) tv_rx_head = tv_rx_len = 0;
+    memcpy(tv_rx_buf + tv_rx_len, s, n);
+    tv_rx_len += n;
 }
 
 void fake_can_rx_push(uint16_t id, const uint8_t *d, uint8_t len)
@@ -72,14 +82,19 @@ bool hal_safe_line_ok(void) { return fake_safe_line && !fake_safe_pulled; }   /*
 void hal_safe_line_pull(bool pull_low) { fake_safe_pulled = pull_low; }
 int hal_uart_write(uint8_t port, const char *s, uint16_t len)
 {
-    (void)port;
-    size_t cur = strlen(fake_uart_tx);
-    if (cur + len >= sizeof fake_uart_tx) cur = 0, fake_uart_tx[0] = 0;
-    memcpy(fake_uart_tx + cur, s, len);
-    fake_uart_tx[cur + len] = 0;
+    char *buf = port == HAL_UART_THROTTLE ? fake_tv_tx : fake_uart_tx;   /* 其他埠沿用 Loadlock 的緩衝（舊測試） */
+    size_t cap = port == HAL_UART_THROTTLE ? sizeof fake_tv_tx : sizeof fake_uart_tx;
+    size_t cur = strlen(buf);
+    if (cur + len >= cap) cur = 0, buf[0] = 0;
+    memcpy(buf + cur, s, len);
+    buf[cur + len] = 0;
     return 0;
 }
-int hal_uart_read_byte(uint8_t port) { (void)port; return rx_head < rx_len ? (unsigned char)rx_buf[rx_head++] : -1; }
+int hal_uart_read_byte(uint8_t port)
+{
+    if (port == HAL_UART_THROTTLE) return tv_rx_head < tv_rx_len ? (unsigned char)tv_rx_buf[tv_rx_head++] : -1;
+    return rx_head < rx_len ? (unsigned char)rx_buf[rx_head++] : -1;
+}
 void hal_iwdg_kick(void) {}
 bool hal_ecat_init(void) { return true; }
 void hal_ecat_poll(void) {}

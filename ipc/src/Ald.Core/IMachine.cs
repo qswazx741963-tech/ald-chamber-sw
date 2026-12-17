@@ -47,4 +47,10 @@ public interface IMachine
 
     /// <summary>Wafer lift 上 / 下。PM-05：Heater module 在下位、手臂沒在動。</summary>
     void SetWaferLift(bool up);
+
+    /// <summary>控壓閥有沒有裝（config throttleValve.enabled）。沒裝時配方的控壓閥設定忽略。預設 false（測試用假機台）。</summary>
+    bool ThrottleValveEnabled => false;
+
+    /// <summary>控壓閥命令（2026-12-17）。預設不做事（沒裝 / 測試用假機台）。</summary>
+    void SetThrottleValve(ThrottleSetting s) { }
 }

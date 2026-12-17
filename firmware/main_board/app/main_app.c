@@ -8,6 +8,7 @@
  *   4. Loadlock：收 SLK（UART / RS-485）→ 組 il_inputs → Loadlock 命令閘道（過互鎖才送）→ PM 命令過濾 → 持續監看
  *   5. 送背板：SYNC + 「核准後」的 HR（IPC 寫的是請求，主控板送出去的才算數）
  *   6. 輸出 TRANSFER_PERMIT、SAFE 線，踢硬體看門狗
+ *   7. 控壓閥（IQ+ RS-232）、氣體偵測器（Midas-M 繼電器硬線 DI，2026-12-17）
  */
 #include "main_app.h"
 #include "bp_proto.h"
@@ -16,6 +17,7 @@
 #include "interlock.h"
 #include "ll_gateway.h"
 #include "reg_image.h"
+#include "tv_link.h"
 #include "registers_heater.h"
 #include "registers_main.h"
 #include "registers_motion.h"
@@ -25,8 +27,12 @@
 #include <string.h>
 
 /* 主控板自己的 DO 邏輯通道（實際腳位在 hal_port_stm32.c） */
-enum { DO_TRANSFER_PERMIT = 0, DO_BUZZER, DO_TOWER_RED, DO_TOWER_YELLOW, DO_TOWER_GREEN, DO_TOWER_BLUE };
-enum { DI_EMO_OK = 0, DI_CDA_OK };
+enum { DO_TRANSFER_PERMIT = 0, DO_BUZZER, DO_TOWER_RED, DO_TOWER_YELLOW, DO_TOWER_GREEN, DO_TOWER_BLUE,
+       DO_TV_CLOSE /* IQ+「Close Valve In」（低有效，板上電晶體拉低）：ON = 硬線強制關閥 */ };
+/* DI_GAS_BASE 起每台 Midas-M 3 點：AL1_OK、AL2_OK、FAULT_OK（高 = 正常）。
+ * Midas-M 繼電器要設成「平常激磁」（fail-safe）：斷線 / 斷電 = 讀到低 = 警報。Fault 繼電器出廠就是平常激磁 */
+enum { DI_EMO_OK = 0, DI_CDA_OK, DI_TV_FAULT /* IQ+ Fault Status Out：高 = 故障或沒電 */, DI_GAS_BASE };
+#define GAS_MAX_UNITS 3u
 
 
 /* 製程板 DO 低 7 位元 = ALD_V1~7（前驅物閥） */
@@ -50,6 +56,10 @@ static uint8_t  s_vac_denied;  /* 持續被擋的真空閥請求（bit0 GV、bit
                                   不然每 10 ms 覆寫 IL_DENY，蓋掉 Loadlock 命令被擋的原因 */
 static bool     s_fl_forcing;  /* 共用 Dry Pump：IPC 要前級閥開，但因 LL 粗抽被主控板暫關中 */
 static uint32_t s_fl_forced_ms;
+static tv_link_t s_tv;
+static bool     s_gas_trip;        /* Midas-M AL2 / Fault 持續超過 GAS_DEBOUNCE_MS → 鎖住安全狀態，條件消失才能 RESET */
+static bool     s_gas_block;       /* 任何一台 AL1 / AL2 / Fault：擋開始製程 / RF */
+static uint32_t s_gas_bad_since;
 
 static const ald_slot_def_t *slot_def(uint8_t slot)
 {
@@ -194,6 +204,73 @@ static uint16_t fl_update(uint32_t now)
     return s_fl_state;
 }
 
+/* ---------------------------------------------------------------- 氣體偵測器（Midas-M，2026-12-17 使用者定案）
+ * AL2 或 Fault 持續 GAS_DEBOUNCE_MS → 進安全狀態（SAFE_N 硬體會切前驅物閥、RF、加熱 SSR；N2 purge 照開）。
+ * AL1 = 預警：不進安全狀態，但不准開始製程 / RF。HR GAS_UNITS = 0 → 不檢查（沒裝）。 */
+static void gas_update(uint32_t now)
+{
+    const uint16_t *hr0 = hr_slot(0);
+    uint16_t units = hr0[MAIN_HR_GAS_UNITS] > GAS_MAX_UNITS ? GAS_MAX_UNITS : hr0[MAIN_HR_GAS_UNITS];
+    uint16_t deb = hr0[MAIN_HR_GAS_DEBOUNCE_MS] <= MAIN_HR_GAS_DEBOUNCE_MS_MAX_RAW ? hr0[MAIN_HR_GAS_DEBOUNCE_MS] : 500u;
+    uint16_t bits = 0;
+    bool bad = false;
+    for (uint16_t u = 0; u < units; u++) {
+        uint16_t ch = (uint16_t)(DI_GAS_BASE + u * 3u);
+        bool al1 = !hal_di_read(ch), al2 = !hal_di_read((uint16_t)(ch + 1u)), flt = !hal_di_read((uint16_t)(ch + 2u));
+        reg_bit(&bits, (uint16_t)(MAIN_IR_GAS_DI_BIT_U1_AL1 + u * 3u), al1);
+        reg_bit(&bits, (uint16_t)(MAIN_IR_GAS_DI_BIT_U1_AL2 + u * 3u), al2);
+        reg_bit(&bits, (uint16_t)(MAIN_IR_GAS_DI_BIT_U1_FAULT + u * 3u), flt);
+        bad |= al2 || flt;
+    }
+    if (!bad) { s_gas_bad_since = now; s_gas_trip = false; }   /* 條件消失就放開（安全狀態本身仍要 IPC RESET） */
+    else if (now - s_gas_bad_since >= deb) s_gas_trip = true;
+    s_gas_block = bits != 0;
+    reg_bit(&bits, MAIN_IR_GAS_DI_BIT_TRIP, s_gas_trip);
+    ir_slot(0)[MAIN_IR_GAS_DI] = bits;
+}
+
+/* ---------------------------------------------------------------- 控壓閥（Nor-Cal TBV + IQ+，2026-12-17）
+ * IPC 寫 HR TV_MODE / TV_SP_*，主控板依互鎖決定實際送出的模式（IR TV_MODE_OUT）：
+ *   PM vent 中 → 強制關（另外硬線拉 Close Valve In，通訊斷了也關得掉）
+ *   安全狀態 → 強制全開（讓 N2 purge 把前驅物抽走；vent 優先）
+ * HR TV_ENABLE = DISABLED → 不送命令、不輪詢、不動硬線。 */
+static void tv_update(const il_inputs_t *in, uint32_t now)
+{
+    const uint16_t *hr0 = hr_slot(0);
+    uint16_t *ir0 = ir_slot(0);
+    bool en = hr0[MAIN_HR_TV_ENABLE] == MAIN_HR_TV_ENABLE_ENABLED;
+    int32_t fs = reg_get_i32(&hr0[MAIN_HR_TV_GAUGE_FS_MTORR]);
+    if (fs < MAIN_HR_TV_GAUGE_FS_MTORR_MIN_RAW || fs > MAIN_HR_TV_GAUGE_FS_MTORR_MAX_RAW) fs = 10000;
+    uint16_t mode = hr0[MAIN_HR_TV_MODE] <= MAIN_HR_TV_MODE_PRESSURE ? hr0[MAIN_HR_TV_MODE] : MAIN_HR_TV_MODE_OPEN;
+    bool f_close = en && in->pm_venting;
+    bool f_open = en && !f_close && s_safe;
+    if (f_close) mode = MAIN_HR_TV_MODE_CLOSE;
+    else if (f_open) mode = MAIN_HR_TV_MODE_OPEN;
+    int32_t sp_p = (int32_t)hr0[MAIN_HR_TV_SP_PRESSURE];   /* scale 0.001 Torr = mTorr */
+    if (sp_p > fs) sp_p = fs;
+
+    hal_do_write(DO_TV_CLOSE, f_close);
+    uint16_t st = 0;
+    if (en) {
+        tv_step(&s_tv, mode, hr0[MAIN_HR_TV_SP_POSITION], sp_p, fs, now);
+        bool on = tv_online(&s_tv, now);
+        reg_bit(&st, MAIN_IR_TV_STATUS_BIT_ONLINE, on);
+        reg_bit(&st, MAIN_IR_TV_STATUS_BIT_FAULT, hal_di_read(DI_TV_FAULT));
+        ir0[MAIN_IR_TV_PRESSURE] = !on || s_tv.pres_mtorr < 0 ? 0xFFFFu
+                                 : (uint16_t)(s_tv.pres_mtorr > 65534 ? 65534 : s_tv.pres_mtorr);
+        ir0[MAIN_IR_TV_POSITION] = !on || s_tv.pos_x10 < 0 ? 0xFFFFu : (uint16_t)s_tv.pos_x10;
+    } else {
+        tv_init(&s_tv);
+        ir0[MAIN_IR_TV_PRESSURE] = 0xFFFFu;
+        ir0[MAIN_IR_TV_POSITION] = 0xFFFFu;
+    }
+    reg_bit(&st, MAIN_IR_TV_STATUS_BIT_FORCED_CLOSE, f_close);
+    reg_bit(&st, MAIN_IR_TV_STATUS_BIT_FORCED_OPEN, f_open);
+    reg_bit(&st, MAIN_IR_TV_STATUS_BIT_ENABLED, en);
+    ir0[MAIN_IR_TV_STATUS] = st;
+    ir0[MAIN_IR_TV_MODE_OUT] = mode;
+}
+
 static void build_inputs(il_inputs_t *in, uint32_t now)
 {
     memset(in, 0, sizeof *in);
@@ -240,6 +317,7 @@ static void build_inputs(il_inputs_t *in, uint32_t now)
     in->arm_safe_pos = reg_get_i32(&hr0[MAIN_HR_IL_ARM_SAFE_POS]);
     in->fl_state = fl_update(now);
     in->gv_max_mtorr = hr0[MAIN_HR_IL_GV_MAX_MTORR] <= MAIN_HR_IL_GV_MAX_MTORR_MAX_RAW ? hr0[MAIN_HR_IL_GV_MAX_MTORR] : 1000;
+    in->gas_alarm = s_gas_block;
 }
 
 static void record_deny(uint32_t deny, il_action_t act)
@@ -279,6 +357,11 @@ static void filter_hr(uint8_t slot, const il_inputs_t *in, uint8_t react)
     if (slot == PROC_DEFAULT_SLOT) {
         uint16_t purge = s_hr_out[PROC_HR_PURGE_VALVES];
         uint16_t ald_bits = s_hr_out[PROC_HR_DO_CMD] & PROC_ALD_MASK & (uint16_t)~purge;
+        /* PM-12（2026-12-17）：氣體偵測器有任何警報 → 不准「開始」製程；已在跑的不因 AL1 中斷 */
+        if (s_hr_out[COM_HR_COMMAND] == COM_HR_COMMAND_START && in->gas_alarm) {
+            record_deny(IL_DENY2(GAS_ALARM), IL_ACT_PM_PROCESS);
+            s_hr_out[COM_HR_COMMAND] = COM_HR_COMMAND_NONE;
+        }
         if (s_hr_out[COM_HR_COMMAND] == COM_HR_COMMAND_START || ald_bits) {
             uint32_t d = il_check(IL_ACT_PM_PROCESS, in);
             if (d) {
@@ -406,6 +489,7 @@ static void ipc_watchdog(uint32_t now)
     s_ipc_ok = ok;
     reg_bit(&ir0[COM_IR_STATUS], COM_IR_STATUS_BIT_WATCHDOG_TRIPPED, s_ipc_seen && !ok);
     if (!ok) s_safe = true;
+    if (s_gas_trip) { if (!s_safe) s_reset_pending = false; s_safe = true; }
     if (!hal_safe_line_ok() || !hal_di_read(DI_EMO_OK)) { if (!s_safe) s_reset_pending = false; s_safe = true; }
 
     /* 解除安全狀態：IPC 連線正常 + 硬體線正常 + IPC 下 RESET_ALARM。
@@ -420,7 +504,7 @@ static void ipc_watchdog(uint32_t now)
     }
     if (s_reset_pending && now - s_reset_ms >= SAFE_RELEASE_MS) {
         s_reset_pending = false;
-        if (ok && hal_safe_line_ok() && hal_di_read(DI_EMO_OK)) s_safe = false;
+        if (ok && hal_safe_line_ok() && hal_di_read(DI_EMO_OK) && !s_gas_trip) s_safe = false;
     }
     if (!s_safe) s_reset_pending = false;
     ir0[COM_IR_HEARTBEAT_ECHO] = s_ipc_hb;
@@ -434,6 +518,9 @@ void main_app_init(const fieldbus_ops_t *bus)
     ll_gateway_init(&s_llg);
     s_vac_denied = 0;
     s_fl_forcing = false;
+    tv_init(&s_tv);
+    s_gas_trip = s_gas_block = false;
+    s_gas_bad_since = 0;
     hal_do_write(DO_TRANSFER_PERMIT, false);   /* 開機先拉掉傳送許可 */
     uint16_t *ir0 = ir_slot(0);
     ir0[COM_IR_BOARD_TYPE] = MAIN_BOARD_TYPE;
@@ -450,6 +537,7 @@ void main_app_loop(void)
 
     s_bus->poll();
     bp_receive(now);
+    gas_update(now);
     ipc_watchdog(now);
 
     ll_gateway_rx(&s_llg, ir0, now);
@@ -458,6 +546,7 @@ void main_app_loop(void)
     ll_gateway_step(&s_llg, ir0, hr_slot(0), &in, now);
     uint8_t react = il_monitor(&in);
     foreline_watch(react, now);
+    tv_update(&in, now);
 
     bool permit = !(react & IL_REACT_PERMIT_OFF);
     hal_do_write(DO_TRANSFER_PERMIT, permit);
@@ -483,7 +572,7 @@ void main_app_loop(void)
     reg_bit(&ir0[COM_IR_STATUS], COM_IR_STATUS_BIT_SAFE_STATE, s_safe);
     reg_bit(&ir0[COM_IR_STATUS], COM_IR_STATUS_BIT_READY, !s_safe);
     ir0[COM_IR_BOARD_COUNTER]++;
-    /* TODO Throttle valve / RF 串列埠閘道 */
+    /* TODO RF 串列埠閘道（等鎧泰手冊） */
 
     hal_iwdg_kick();
 }

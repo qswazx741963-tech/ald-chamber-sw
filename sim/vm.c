@@ -66,6 +66,7 @@ bool vm_safe_line(void)
 void vm_uart_from_board(uint8_t port, const char *s, uint16_t len)
 {
     if (port == HAL_UART_LOADLOCK) slk_emu_rx(s, len);
+    else if (port == HAL_UART_THROTTLE) tv_emu_rx(s, len);
     /* RF：TODO 鎧泰 RF 協議確認後加模擬 */
 }
 
@@ -98,6 +99,7 @@ void vm_init(void)
     }
     plant_init();
     slk_emu_init();
+    tv_emu_init();
     plant_step(0.0f);                    /* 先把感測器值填好再開機 */
     n0_main_app_init(&n0_fieldbus_ethercat);
     for (int i = 1; i < VM_NODES; i++) s_exec[i].init();
@@ -113,6 +115,7 @@ void vm_step(const uint16_t *rx, uint16_t *tx)
 
     plant_step(0.001f);
     slk_emu_step(s_now, 0.001f);
+    tv_emu_step(0.001f, s_nodes[0].dout[6] /* 主控板 DO_TV_CLOSE */);
 
     for (int i = 1; i < VM_NODES; i++) s_exec[i].tick();
     n0_main_app_loop();
@@ -137,4 +140,5 @@ void vm_view(vm_view_t *v)
     v->arm_pos = slk_emu_arm_pos();
     v->ll_rough = slk_emu_rough();
     v->ll_vent = slk_emu_vent();
+    v->tv_pos = g_world.tv_pos;
 }
