@@ -68,7 +68,7 @@
 | PM-11 | Turbo gate valve 開 | Dry pump 運轉、無警報、前級狀態 NORMAL（非 HIGH/TRIP）、PM 壓力 ≤ IL_GV_MAX_MTORR | 主控板 |
 | PM-12 | RF on | Lid / Lid cover 關、RF 線到位、**製程模式 = PEALD**（O3 模式一律不准，見 `process-mode.md`） | IPC + 硬體線 |
 | PM-13 | 加熱器 | 過溫開關未動作 | 槽 2 板內 + 硬體切電源 |
-| PM-14 | 製程板 START | 氣體偵測 AL1 / AL2 / Fault 都正常（IL_DENY2 GAS_ALARM） | 主控板 |
+| PM-14 | 製程板 START、新開製程氣體閥（ALD V0~V7，purge 閥除外） | 氣體偵測 AL1 / AL2 / Fault 都正常（IL_DENY2 GAS_ALARM）；已開著的閥維持不中斷 | 主控板 |
 
 ## 五、待確認
 

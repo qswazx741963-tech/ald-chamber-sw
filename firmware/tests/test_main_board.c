@@ -669,6 +669,13 @@ static void test_main_tv_and_gas(void)
     ipc_tick(100);
     CHECK_EQ(ir0[MAIN_IR_GAS_DI], 1u << MAIN_IR_GAS_DI_BIT_U1_AL1);
     CHECK(ir0[MAIN_IR_SYS_STATE] != MAIN_IR_SYS_STATE_SAFE);
+    /* AL1：IPC 不經 START 直接開製程氣體閥（通氣步驟）也不准新開 */
+    hr_slot(PROC_DEFAULT_SLOT)[PROC_HR_DO_CMD] = 1u << PROC_HR_DO_CMD_BIT_ALD_V1;
+    ipc_tick(1);
+    CHECK(ir0[MAIN_IR_IL_DENY2] & (1u << MAIN_IR_IL_DENY2_BIT_GAS_ALARM));
+    hr_slot(PROC_DEFAULT_SLOT)[PROC_HR_DO_CMD] = 0;
+    ir0[MAIN_IR_IL_DENY2] = 0;
+    ipc_tick(1);
     hr_slot(PROC_DEFAULT_SLOT)[COM_HR_COMMAND] = COM_HR_COMMAND_START;
     ipc_tick(1);
     CHECK(ir0[MAIN_IR_IL_DENY2] & (1u << MAIN_IR_IL_DENY2_BIT_GAS_ALARM));

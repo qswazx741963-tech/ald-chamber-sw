@@ -58,6 +58,8 @@ static bool     s_fl_forcing;  /* 共用 Dry Pump：IPC 要前級閥開，但因
 static uint32_t s_fl_forced_ms;
 static tv_link_t s_tv;
 static bool     s_gas_trip;        /* Midas-M AL2 / Fault 持續超過 GAS_DEBOUNCE_MS → 鎖住安全狀態，條件消失才能 RESET */
+static uint16_t s_ald_sent;        /* 上一包實際送出的 ALD 閥位元（AL1 時只准維持、不准新開） */
+static bool     s_gas_ald_denied;  /* 避免每圈重複記錄 */
 static bool     s_gas_block;       /* 任何一台 AL1 / AL2 / Fault：擋開始製程 / RF */
 static uint32_t s_gas_bad_since;
 
@@ -362,6 +364,17 @@ static void filter_hr(uint8_t slot, const il_inputs_t *in, uint8_t react)
             record_deny(IL_DENY2(GAS_ALARM), IL_ACT_PM_PROCESS);
             s_hr_out[COM_HR_COMMAND] = COM_HR_COMMAND_NONE;
         }
+        /* 同上：IPC 直接開閥的步驟（通氣 / 確認溫度）不經 START，AL1 時一樣不准「新開」製程氣體閥；
+         * 已經開著的維持（不中斷），關掉後就不能再開，直到警報解除 */
+        if (in->gas_alarm) {
+            uint16_t newbits = ald_bits & (uint16_t)~s_ald_sent;
+            if (newbits) {
+                if (!s_gas_ald_denied) record_deny(IL_DENY2(GAS_ALARM), IL_ACT_PM_PROCESS);
+                s_gas_ald_denied = true;
+                s_hr_out[PROC_HR_DO_CMD] &= (uint16_t)~newbits;
+                ald_bits &= (uint16_t)~newbits;
+            } else s_gas_ald_denied = false;
+        } else s_gas_ald_denied = false;
         if (s_hr_out[COM_HR_COMMAND] == COM_HR_COMMAND_START || ald_bits) {
             uint32_t d = il_check(IL_ACT_PM_PROCESS, in);
             if (d) {
@@ -374,6 +387,7 @@ static void filter_hr(uint8_t slot, const il_inputs_t *in, uint8_t react)
             s_hr_out[COM_HR_COMMAND] = COM_HR_COMMAND_STOP;
             s_hr_out[PROC_HR_DO_CMD] &= (uint16_t)~(PROC_ALD_MASK & (uint16_t)~purge);
         }
+        s_ald_sent = s_hr_out[PROC_HR_DO_CMD] & PROC_ALD_MASK & (uint16_t)~purge;
     } else if (slot == VAC_DEFAULT_SLOT) {
         uint16_t vent = 1u << VAC_HR_DO_CMD_BIT_CHAMBER_VENT;
         if (s_hr_out[VAC_HR_DO_CMD] & vent) {
@@ -519,7 +533,8 @@ void main_app_init(const fieldbus_ops_t *bus)
     s_vac_denied = 0;
     s_fl_forcing = false;
     tv_init(&s_tv);
-    s_gas_trip = s_gas_block = false;
+    s_gas_trip = s_gas_block = s_gas_ald_denied = false;
+    s_ald_sent = 0;
     s_gas_bad_since = 0;
     hal_do_write(DO_TRANSFER_PERMIT, false);   /* 開機先拉掉傳送許可 */
     uint16_t *ir0 = ir_slot(0);
