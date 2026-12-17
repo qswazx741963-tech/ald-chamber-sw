@@ -52,7 +52,8 @@ public class ThrottleGasTests
             GasRelays = [new(true, false, false), new(false, true, true), new(true, true, true)],   // 第 3 台沒設定 → 不看
             GasReadings = [new GasDetectorReading(1, true, [new("NH3", 30, "ppm", true, false, false), new("H2", 0, "ppm", false, false, false)])],
         };
-        var a = am.Evaluate(s).ToDictionary(x => x.Code);
+        Assert.DoesNotContain(am.Evaluate(s), x => x.Code == "TV_LINK");   // 剛斷線先等 3 s
+        var a = am.Evaluate(s with { Time = s.Time + AlarmManager.TvLinkDelay }).ToDictionary(x => x.Code);
         Assert.Equal(AlarmLevel.Warning, a["GAS1_AL1"].Level);
         Assert.Contains("NH3 30 ppm", a["GAS1_AL1"].Message);
         Assert.Contains("氣體箱", a["GAS1_AL1"].Message);

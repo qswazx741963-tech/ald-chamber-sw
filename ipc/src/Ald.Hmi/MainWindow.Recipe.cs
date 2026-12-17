@@ -560,6 +560,9 @@ public partial class MainWindow
         Section("抽氣 / 回填（閥的安全順序由系統處理）");
         Row("抽氣模式", null, PumpCell, s => s.Pumping.ToString(),
             "沿用 = 跟上一步一樣；Turbo 抽底壓 = 粗抽 → Turbo → 開 GV 到底壓；製程抽氣 = 關 GV（Turbo 保持轉速）、Dry pump 直抽；停止 = 關 GV 與粗抽閥；回填 = 停 Turbo、Vent 到大氣");
+        Row("控壓閥", null, TvModeCell, s => $"{s.Throttle?.Mode}{s.Pumping}",
+            "裝在 Dry pump 粗抽管（2026-12-17）。空白 = 沿用上一步；壓力 = 閥自己控到設定壓力（0.2~10 Torr）；開度 = 固定開度。抽底壓自動全開、回填自動關。機台沒裝控壓閥時忽略");
+        Row("控壓閥設定", "Torr / %", TvValueCell, s => $"{s.Throttle}");
         Section("ALD 閥（空白 = 關；點一下切換）");
         for (int v = 0; v < Math.Min(7, Hw.AldValveCount); v++)
         {
@@ -720,6 +723,34 @@ public partial class MainWindow
         };
         return t;
     }
+
+    private static readonly (string Text, ThrottleMode? Mode)[] TvItems =
+        [("沿用", null), ("全開", ThrottleMode.Open), ("全關", ThrottleMode.Close), ("開度 %", ThrottleMode.Position), ("壓力 Torr", ThrottleMode.Pressure)];
+
+    private Control TvModeCell(int k, ProcessStep s)
+    {
+        if (s.Pumping == PumpMode.Base) return new TextBlock { Text = "自動全開", Foreground = DimText, VerticalAlignment = VerticalAlignment.Center, Margin = new(4, 0) };
+        if (s.Pumping == PumpMode.Vent) return new TextBlock { Text = "自動關", Foreground = DimText, VerticalAlignment = VerticalAlignment.Center, Margin = new(4, 0) };
+        var cmb = new ComboBox { ItemsSource = TvItems.Select(x => x.Text).ToList(), SelectedIndex = Array.FindIndex(TvItems, x => x.Mode == s.Throttle?.Mode), HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = _rEdit };
+        cmb.SelectionChanged += (_, _) =>
+        {
+            if (_filling || cmb.SelectedIndex < 0) return;
+            var mode = TvItems[cmb.SelectedIndex].Mode;
+            if (mode == _steps[k].Throttle?.Mode) return;
+            double def = mode switch { ThrottleMode.Pressure => 1, ThrottleMode.Position => 50, _ => 0 };
+            _steps[k] = _steps[k] with { Throttle = mode is { } m ? new ThrottleSetting(m, def) : null };
+            _sel = k;
+            RebuildTable(); Dirty();
+        };
+        return cmb;
+    }
+
+    private Control? TvValueCell(int k, ProcessStep s) => s.Throttle switch
+    {
+        { Mode: ThrottleMode.Pressure } t => NumBox(k, "控壓閥壓力", t.Value, 0.01, 10, "0.###", (x, v) => x with { Throttle = new(ThrottleMode.Pressure, v) }),
+        { Mode: ThrottleMode.Position } t => NumBox(k, "控壓閥開度", t.Value, 0, 100, "0.#", (x, v) => x with { Throttle = new(ThrottleMode.Position, v) }),
+        _ => null,
+    };
 
     private Control PumpCell(int k, ProcessStep s)
     {

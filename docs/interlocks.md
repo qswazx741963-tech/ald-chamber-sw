@@ -57,6 +57,8 @@
 | MON-05 | LL 粗抽中（共用 Dry Pump） | Turbo 前級閥、Chamber 粗抽閥暫關；前級閥被暫關超過 IL_FORELINE_OFF_MAX_S → 停 LL 粗抽 |
 | MON-06 | 防 Turbo 回壓：Turbo 在轉速、GV 關、前級壓力 > IL_FL_WARN_MTORR 持續 IL_FL_DEBOUNCE_MS | 只關 Turbo 前級閥（隔離 Turbo），**Chamber 粗抽閥不動、製程繼續**；壓力回到 80 % 警告值以下自動恢復；隔離超過 IL_FORELINE_OFF_MAX_S → 進 MON-07 |
 | MON-07 | GV 開且前級壓力 > IL_FL_MAX_MTORR，或 MON-06 隔離太久 | 關 GV、停 Turbo（FL_STATE = TRIP）；IPC 收回 TURBO_ON 且前級 ≤ 警告值才解除。壓力計故障 / 離線一律當壓力高 |
+| MON-08 | 氣體偵測 Midas-M（每台 3 條乾接點：AL1 / AL2 / Fault，繼電器設平常激磁，斷線 = 警報）任一台 AL2 或 Fault 持續 GAS_DEBOUNCE_MS | 觸發 SAFE（切前驅物閥、RF、**加熱**，N2 purge 維持）；鎖住到接點恢復 + 偵測器復歸 + 按 Reset。AL1 只擋「開始製程」（PM-14），跑到一半不中斷 |
+| MON-09 | 控壓閥（Nor-Cal IQ+，RS-232）| Chamber vent / 回填 → 硬線 Close Valve In 強制關；SAFE → 強制全開（讓 Dry pump 全力抽）；Fault Out = 高 或 RS-232 斷 1 s → TV_STATUS FAULT / 離線，IPC 報警 |
 
 ## 四、PM 內部
 
@@ -66,8 +68,12 @@
 | PM-11 | Turbo gate valve 開 | Dry pump 運轉、無警報、前級狀態 NORMAL（非 HIGH/TRIP）、PM 壓力 ≤ IL_GV_MAX_MTORR | 主控板 |
 | PM-12 | RF on | Lid / Lid cover 關、RF 線到位、**製程模式 = PEALD**（O3 模式一律不准，見 `process-mode.md`） | IPC + 硬體線 |
 | PM-13 | 加熱器 | 過溫開關未動作 | 槽 2 板內 + 硬體切電源 |
+| PM-14 | 製程板 START | 氣體偵測 AL1 / AL2 / Fault 都正常（IL_DENY2 GAS_ALARM） | 主控板 |
 
 ## 五、待確認
+
+- 控壓閥回授：IQ+ 只吃線性 0-10 V CDG，WRG200 不能用 → 建議 10 Torr 加熱型 CDG（型號待定）；介面建議改訂 QPG（不要 DeviceNet）。
+- Midas-M 單點取樣：建議 2 台（方案 A），軟體支援 1~3 台；TMA 無對應感測器，建議氣體箱排氣風壓開關。
 
 - 前級壓力計安裝位置：目前假設在 Turbo 前級閥之後的共用管路；門檻 2 / 5 Torr 暫定，待 TURBOVAC 450i 手冊確認。
 - 製程抽氣：製程中 GV 關、Turbo 保持轉速，Chamber 由 Dry pump 經粗抽閥直抽（2026-12-17 使用者確認）。

@@ -39,6 +39,9 @@ public sealed class AlarmManager
 
     private readonly GasDetectorConfig[] _gasCfg;
     private readonly bool _tvConfigured;
+    private DateTime? _tvLinkBadSince;
+    /// <summary>控壓閥沒回應超過這麼久才報警（剛啟用 / 開機時 IQ+ 還沒回第一筆）。</summary>
+    public static readonly TimeSpan TvLinkDelay = TimeSpan.FromSeconds(3);
 
     private static string GasName(GasDetectorConfig g, int u) => $"氣體偵測器 {u}{(g.Location.Length > 0 ? $"（{g.Location}）" : g.Name.Length > 0 ? $"（{g.Name}）" : "")}";
 
@@ -129,7 +132,9 @@ public sealed class AlarmManager
         // 控壓閥（2026-12-17）
         if (_tvConfigured && s.TvEnabled)
         {
-            if (!s.TvOnline) yield return new("TV_LINK", AlarmLevel.Alarm, "真空", "控壓閥（IQ+）RS-232 沒有回應");
+            if (s.TvOnline) _tvLinkBadSince = null;
+            else if ((_tvLinkBadSince ??= s.Time) is { } t0 && s.Time - t0 >= TvLinkDelay)
+                yield return new("TV_LINK", AlarmLevel.Alarm, "真空", "控壓閥（IQ+）RS-232 沒有回應");
             if (s.TvFault) yield return new("TV_FAULT", AlarmLevel.Alarm, "真空", "控壓閥控制器故障（IQ+ Fault 輸出）");
         }
         // 氣體偵測器（Midas-M，2026-12-17）：硬線 DI 為準，濃度有讀到才附上

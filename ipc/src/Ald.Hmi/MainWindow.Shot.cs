@@ -29,6 +29,11 @@ public partial class MainWindow
                         case "Confirm": _ = Confirm("ALD V1 開", "按「確定」送出命令。"); break;
                         case "Danger": _ = Ask("PM 回填大氣", "注意：PM 有片 W01。\n回填後 PM 回到大氣。", danger: true); break;
                         case "CanSet": OpenCanSet(1); break;
+                        case "ExpManual": C<Expander>("ExpManual").IsExpanded = true; break;
+                        case "ManualEnd":   // 條列手動操作展開並捲到最下面（控壓閥 / 氣體偵測）
+                            C<Expander>("ExpManual").IsExpanded = true;
+                            DispatcherTimer.RunOnce(() => (C<Grid>("PnlManual").Parent as ScrollViewer)?.ScrollToEnd(), TimeSpan.FromSeconds(1));
+                            break;
                         case var x when x.StartsWith("Sel:"):   // 選子分頁：Sel:TabItem名稱
                             if (this.FindControl<TabItem>(x[4..]) is { } ti) ti.IsSelected = true;
                             break;
