@@ -55,6 +55,9 @@ public partial class MainWindow : Window
         WireConfirm();
         WireChamber();
         WireCanister();
+        WireConfig();
+        WireInterlock();
+        WireIo();
         WireRecovery();
         WireHeatProfile();
         WireAlarmHelp();
@@ -145,7 +148,7 @@ public partial class MainWindow : Window
     {
         if (_m is null || _wafers is null || Busy) { _status = "已有流程在執行"; return; }
         _needOp = false;
-        _auto = new AutoRunJob(_m, _wafers, _m.Config.Transfer, _m.Config.Interlock.LoadlockZEnabled);
+        _auto = new AutoRunJob(_m, _wafers, _m.Config.Transfer, _m.Config.Interlock.LoadlockZEnabled) { OnStall = StallAsk };
         _runIsAuto = true;
         _runName = $"自動跑片 {r.Name}";
         _runRecipe = r.Compile();
@@ -177,7 +180,7 @@ public partial class MainWindow : Window
     {
         if (_m is null || Busy) { _status = "已有流程在執行"; return; }
         _needOp = false;
-        _seq = new ProcessSequencer(_m) { CheckpointEveryCycles = _m.Config.Recovery.CheckpointEveryCycles };
+        _seq = new ProcessSequencer(_m) { CheckpointEveryCycles = _m.Config.Recovery.CheckpointEveryCycles, OnStall = StallAsk };
         _runIsAuto = false;
         _runName = r.Name + (from is null ? "" : "（續跑）");
         _runRecipe = r.Compile();
@@ -239,6 +242,9 @@ public partial class MainWindow : Window
         RenderTower(s);
         RenderChamber(s);
         RenderCanister();
+        RenderConfig();
+        RenderInterlock(s);
+        RenderIo();
         RenderRecovery();
         RenderHeatProfile();
     }

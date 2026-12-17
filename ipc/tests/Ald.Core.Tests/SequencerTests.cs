@@ -226,4 +226,49 @@ public class SequencerTests
         Assert.Equal(SequencerState.Failed, await seq.RunAsync(Recipe(vent: false) with { PumpDown = false, HeatTimeoutS = 0.05 }));
         Assert.DoesNotContain(m.Log, x => x.StartsWith("HEAT"));
     }
+
+    [Fact]
+    public async Task Stall_Retry_RunsStepAgain_ThenDone()
+    {
+        var m = new FakeMachine();
+        int asked = 0;
+        var seq = new ProcessSequencer(m, Fast)
+        {
+            OnStall = st =>
+            {
+                asked++;
+                Assert.Contains("溫度", st.Reason + st.StepName);
+                m.SetHeater(6, 150, true);            // 操作員排除原因（開加熱）後按重試
+                m.SetHeater(7, 150, true);
+                return Task.FromResult(StallChoice.Retry);
+            },
+        };
+        Assert.Equal(SequencerState.Done, await seq.RunAsync(Recipe(vent: false) with { PumpDown = false, HeatTimeoutS = 0.05, HeatSettleS = 0.01 }));
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
+    public async Task Stall_Abort_Fails_WithReason()
+    {
+        var m = new FakeMachine();
+        var seq = new ProcessSequencer(m, Fast) { OnStall = _ => Task.FromResult(StallChoice.Abort) };
+        var msgs = new List<string>();
+        seq.Progress += p => msgs.Add(p.Message);
+        Assert.Equal(SequencerState.Failed, await seq.RunAsync(Recipe(vent: false) with { PumpDown = false, HeatTimeoutS = 0.05 }));
+        Assert.Contains(msgs, x => x.Contains("操作員選擇中止"));
+    }
+
+    [Fact]
+    public async Task Stall_NotAsked_InSafeState()
+    {
+        var m = FakeMachine.Hot();
+        int asked = 0;
+        var seq = new ProcessSequencer(m, Fast) { OnStall = _ => { asked++; return Task.FromResult(StallChoice.Retry); } };
+        var sp = new double[16]; sp[0] = 100;
+        var task = seq.RunAsync(Recipe() with { PumpDown = false, HeaterSpDegC = sp, HeatSettleS = 5 });
+        await Task.Delay(50);
+        m.Inject(s => s with { SysState = SystemState.Safe, SafeState = true });
+        Assert.Equal(SequencerState.Failed, await task);
+        Assert.Equal(0, asked);
+    }
 }

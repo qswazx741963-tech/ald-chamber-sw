@@ -19,6 +19,8 @@ public partial class MainWindow
 
     private bool BatchRunning => _batch?.State == SequencerState.Running;
     private bool BatchWaiting => BatchRunning && _batch!.WaitingOperator;
+    private BatchCheckpoint? _batchCk;
+    private string BatchCkPath => Path.Combine(Path.GetDirectoryName(_m?.Config.Recovery.ChamberStatePath ?? "") is { Length: > 0 } d ? d : "data", "batch.json");
 
     private void WireBatch()
     {
@@ -42,7 +44,7 @@ public partial class MainWindow
             for (int i = 0; i < n; i++)
             {
                 if (id.Length == 0) id = $"W{_batchItems.Count + 1:00}";
-                _batchItems.Add(new BatchItem(id, r));
+                _batchItems.Add(new BatchItem(id, r, file));
                 id = NextId(id);
             }
             C<TextBox>("TxtBatchId").Text = id;
@@ -59,6 +61,19 @@ public partial class MainWindow
         C<Button>("BtnBatchClear").Click += (_, _) => { _batchItems.Clear(); _batchListAt = DateTime.MinValue; _batchEdited = true; };
         C<Button>("BtnBatchStart").Click += (_, _) => RunBatch();
         C<Button>("BtnBatchAbort").Click += (_, _) => _batch?.Abort();
+        C<Button>("BtnBatchPause").Click += (_, _) =>
+        {
+            if (_batch is null || !BatchRunning) return;
+            _batch.PauseAfterCurrent = !_batch.PauseAfterCurrent;
+            _alarmLog?.Add(OpSource, "Info", _batch.PauseAfterCurrent ? "批次：做完這片暫停" : "批次：取消暫停", evt: "OPERATOR");
+        };
+        C<Button>("BtnBatchResume").Click += (_, _) => LoadBatchRemaining();
+        if (_m is not null)
+        {
+            _batchCk = BatchCheckpoint.Load(BatchCkPath);
+            if (_batchCk is not null && _batchCk.Remaining.Any())
+                _alarmLog?.Add("批次", "Warning", $"上次批次 {_batchCk.BatchId} 沒有做完（剩 {_batchCk.Remaining.Count()} 片），到批次頁可載入剩下的片", evt: "EVENT");
+        }
         C<Button>("BtnBatchConfirm").Click += (_, _) =>
         {
             if (_batch is null || !_batch.WaitingOperator) return;
@@ -82,7 +97,7 @@ public partial class MainWindow
         var items = _batchItems.ToList();
         _needOp = false;
         _batchEdited = false;
-        _batch = new BatchJob(_m, _wafers, _m.Config.Transfer, _m.Config.Interlock.LoadlockZEnabled);
+        _batch = new BatchJob(_m, _wafers, _m.Config.Transfer, _m.Config.Interlock.LoadlockZEnabled) { OnStall = StallAsk };
         lock (_batchLog) _batchLog.Clear();
         _batch.Progress += p =>
         {
@@ -93,17 +108,30 @@ public partial class MainWindow
             TowerEvent(p, doneNeedsOperator: false);
             _batchListAt = DateTime.MinValue;
         };
-        string batchId = $"B{DateTime.Now:yyyyMMdd-HHmmss}";
+        string lot = (C<TextBox>("TxtBatchLot").Text ?? "").Trim();
+        string batchId = lot.Length > 0 ? lot : $"B{DateTime.Now:yyyyMMdd-HHmmss}";
         var ids = new long?[items.Count];
+        bool vent0 = C<CheckBox>("ChkBatchVent").IsChecked == true;
+        var ck = new BatchCheckpoint
+        {
+            BatchId = batchId, LotId = lot, VentAtEnd = vent0,
+            Items = items.Select(x => new BatchCheckpointItem(x.WaferId, x.File, x.Recipe.Name, BatchItemState.Waiting)).ToList(),
+        };
+        void SaveCk() { try { ck.Save(BatchCkPath); } catch (IOException e) { _status = $"批次中斷點寫入失敗：{e.Message}"; } }
+        SaveCk();
+        _batchCk = null;
         _batch.ItemChanged += (i, x) =>
         {
+            lock (ck) { ck.Items[i] = ck.Items[i] with { State = x.State }; SaveCk(); }
             if (x.State == BatchItemState.Running) ids[i] = RunStart("批次", x.Item.WaferId, x.Item.Recipe, batchId);
             else if (x.State is BatchItemState.Done or BatchItemState.Failed or BatchItemState.Aborted)
                 RunEnd(ids[i], x.State switch { BatchItemState.Done => SequencerState.Done, BatchItemState.Failed => SequencerState.Failed, _ => SequencerState.Aborted }, x.Message);
         };
         bool vent = C<CheckBox>("ChkBatchVent").IsChecked == true;
-        _alarmLog?.Add(OpSource, "Info", $"批次 {batchId} 開始：{items.Count} 片（{string.Join("、", items.Select(x => x.WaferId))}）{(vent ? "，結束後 PM 回填" : "")}", evt: "OPERATOR");
-        await _batch.RunAsync(items, vent);
+        _alarmLog?.Add(OpSource, "Info", $"批次 {batchId}{(lot.Length > 0 ? "（Lot ID）" : "")} 開始：{items.Count} 片（{string.Join("、", items.Select(x => x.WaferId))}）{(vent ? "，結束後 PM 回填" : "")}", evt: "OPERATOR");
+        var final = await _batch.RunAsync(items, vent);
+        if (final == SequencerState.Done) JsonFile.Delete(BatchCkPath);
+        else if (ck.Remaining.Any()) _batchCk = ck;
         _batchListAt = DateTime.MinValue;
     }
 
@@ -114,6 +142,13 @@ public partial class MainWindow
         C<StackPanel>("PnlBatchEdit").IsEnabled = can && !running;
         C<Button>("BtnBatchStart").IsEnabled = _m is not null && can && !Busy && _batchItems.Count > 0;
         C<Button>("BtnBatchAbort").IsEnabled = running;
+        var bp = C<Button>("BtnBatchPause");
+        bp.IsEnabled = running && can;
+        bp.Content = _batch?.PauseAfterCurrent == true ? "取消暫停（目前：做完這片停）" : "做完這片暫停";
+        var rp = C<Border>("PnlBatchResume");
+        rp.IsVisible = !running && _batchCk is not null && _batchCk.Remaining.Any();
+        if (rp.IsVisible)
+            C<TextBlock>("TxtBatchResume").Text = $"上次批次 {_batchCk!.BatchId} 沒做完：剩 {_batchCk.Remaining.Count()} 片（{string.Join("、", _batchCk.Remaining.Select(x => x.WaferId))}）。載入後先確認晶圓位置再開始。";
         C<Button>("BtnBatchConfirm").IsEnabled = Can(Permission.Transfer);
 
         if (_m is not null && _wafers is not null && !running)
@@ -129,7 +164,7 @@ public partial class MainWindow
         if (wait) C<TextBlock>("TxtBatchPrompt").Text = _batch!.Prompt;
         C<TextBlock>("TxtBatchState").Text = _batch is null ? "待機" : _batch.State switch
         {
-            SequencerState.Running => $"執行中：{_batch.Step}",
+            SequencerState.Running => _batch.Paused ? "已暫停（做完這片），按「確認」接著跑" : $"執行中：{_batch.Step}{(_batch.PauseAfterCurrent ? "（這片做完會暫停）" : "")}",
             SequencerState.Done => "完成：全部片子做完",
             SequencerState.Aborted => $"已中止：{_batch.Step}",
             SequencerState.Failed => $"失敗：{_batch.Step}",
@@ -160,5 +195,26 @@ public partial class MainWindow
                 C<ListBox>("LstBatchLog").ItemsSource = _batchLog.Take(300).ToList();
                 _batchLogShown = _batchLog.Count;
             }
+    }
+
+    /// <summary>上次沒做完的批次：把還沒完成的片重新排進清單（不會自動開始）。</summary>
+    private void LoadBatchRemaining()
+    {
+        if (_batchCk is null) return;
+        var errs = new List<string>();
+        _batchItems.Clear();
+        foreach (var x in _batchCk.Remaining)
+        {
+            try { _batchItems.Add(new BatchItem(x.WaferId, RecipeFile.Load(Path.Combine(_recipeDir, x.File)), x.File)); }
+            catch (Exception e) { errs.Add($"{x.WaferId}（{x.File}）：{e.Message}"); }
+        }
+        C<TextBox>("TxtBatchLot").Text = _batchCk.LotId;
+        C<CheckBox>("ChkBatchVent").IsChecked = _batchCk.VentAtEnd;
+        _alarmLog?.Add(OpSource, "Info", $"載入未完成批次 {_batchCk.BatchId}：{_batchItems.Count} 片", evt: "OPERATOR");
+        _status = errs.Count == 0 ? $"已載入 {_batchItems.Count} 片，確認晶圓位置後按「開始批次」" : "部分片配方讀不到：" + string.Join("；", errs);
+        _batchCk = null;
+        try { JsonFile.Delete(BatchCkPath); } catch (IOException) { }
+        _batchListAt = DateTime.MinValue;
+        _batchEdited = true;
     }
 }

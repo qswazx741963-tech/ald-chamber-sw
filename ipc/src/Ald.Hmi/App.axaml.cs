@@ -30,7 +30,8 @@ public partial class App : Application
             var args = desktop.Args ?? Array.Empty<string>();
             string Arg(string name, string def) { int i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : def; }
 
-            var cfg = MachineConfig.Load(Arg("--config", Path.Combine(AppContext.BaseDirectory, "config", "machine.json")));
+            var cfgPath = Arg("--config", Path.Combine(AppContext.BaseDirectory, "config", "machine.json"));
+            var cfg = MachineConfig.Load(cfgPath);
             if (int.TryParse(Arg("--port", ""), out var port)) cfg = cfg with { MainBoard = cfg.MainBoard with { Port = port } };
 
             _alarmLog = new AlarmLog(cfg.DataLog.Path);
@@ -54,6 +55,7 @@ public partial class App : Application
 
             var recipes = Arg("--recipes", Path.Combine(AppContext.BaseDirectory, "recipes"));
             var win = new MainWindow(_machine, _alarmLog, _trend, _users, _maint, _runs, recipes);
+            win.ConfigPath = cfgPath;
             desktop.MainWindow = win;
             if (Arg("--shot", "") is { Length: > 0 } shot)
                 win.ScheduleShot(shot, Arg("--tab", "") is { Length: > 0 } t ? t : null, Arg("--shot-role", "") is { Length: > 0 } r ? r : null,

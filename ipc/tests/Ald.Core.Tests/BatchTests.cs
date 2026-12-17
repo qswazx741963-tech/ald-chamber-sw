@@ -107,4 +107,39 @@ public class BatchTests
         Assert.Contains(e, x => x.Contains("PM 要確認無片"));
         Assert.Contains("批次是空的", BatchJob.Precheck(Array.Empty<BatchItem>(), m.Snapshot, map));
     }
+
+    [Fact]
+    public async Task PauseAfterCurrent_WaitsForOperator_ThenContinues()
+    {
+        var m = new FakeMachine();
+        var map = new WaferMap(); map.Set(false, false, "test");
+        var job = new BatchJob(m, map, Cfg, true, Fast) { PauseAfterCurrent = true };
+        var items = new[] { "W01", "W02" }.Select(w => new BatchItem(w, Recipe("r"))).ToList();
+        var prompts = new List<string>();
+        using var stop = new CancellationTokenSource();
+        var op = Operator(job, prompts, stop.Token);
+        var st = await job.RunAsync(items, ventPmAtEnd: false);
+        stop.Cancel(); await op;
+
+        Assert.Equal(SequencerState.Done, st);
+        Assert.Contains(prompts, x => x.Contains("批次已暫停"));
+        Assert.False(job.PauseAfterCurrent);                       // 只停一次
+        Assert.Equal(4, prompts.Count);                             // 放 W01、暫停、換 W02、取 W02
+    }
+
+    [Fact]
+    public void Checkpoint_SaveLoad_Remaining()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"batch-{Guid.NewGuid():N}.json");
+        var ck = new BatchCheckpoint
+        {
+            BatchId = "LOT7", LotId = "LOT7",
+            Items = { new("W01", "a.json", "a", BatchItemState.Done), new("W02", "a.json", "a", BatchItemState.Failed), new("W03", "a.json", "a", BatchItemState.Waiting) },
+        };
+        ck.Save(path);
+        var b = BatchCheckpoint.Load(path)!;
+        Assert.Equal("LOT7", b.LotId);
+        Assert.Equal(new[] { "W02", "W03" }, b.Remaining.Select(x => x.WaferId));
+        File.Delete(path);
+    }
 }

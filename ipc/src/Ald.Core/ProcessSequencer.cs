@@ -8,6 +8,10 @@ public sealed record SequencerProgress(SequencerState State, string Step, string
 public sealed record ResumeFrom(int Step, int AldCyclesDone = 0);
 
 /// <summary>流程位置（寫中斷點檔用）：步驟索引、步驟名稱、ALD 已完成 cycle（含續跑前的）。</summary>
+/// <summary>流程停住（非 ALD 步驟失敗）時問操作員的內容。</summary>
+public sealed record StepStall(int Step, string StepName, string Reason);
+public enum StallChoice { Retry, Abort }
+
 public sealed record RunPosition(int Step, string StepName, StepKind Kind, int AldCyclesDone, int AldCycles);
 
 /// <summary>
@@ -29,6 +33,11 @@ public sealed class ProcessSequencer
     public int CheckpointEveryCycles { get; init; } = 10;
     /// <summary>目前位置（還沒開始 = null）。</summary>
     public RunPosition? Current { get; private set; }
+    /// <summary>
+    /// 流程停住對話框（規格書 3.3，2026-12-15）：非 ALD 步驟失敗（逾時、條件不符）時不直接結束，先問操作員「重試這一步 / 中止」。
+    /// 等待期間輸出維持原樣（抽氣照抽）；ALD 步驟不可重試（要先一鍵復原再續跑）；安全狀態、離線一律直接結束。null = 不問，直接失敗。
+    /// </summary>
+    public Func<StepStall, Task<StallChoice>>? OnStall { get; init; }
 
     /// <param name="poll">檢查狀態的間隔（測試可以設很短）</param>
     public ProcessSequencer(IMachine machine, TimeSpan? poll = null)
@@ -82,6 +91,10 @@ public sealed class ProcessSequencer
                 string at = r.Steps.Count > 1 ? $"Step {i + 1}/{r.Steps.Count} {st.Name}" : st.Name;
                 int done0 = i == first ? skipCycles : 0;
                 Mark(new RunPosition(i, st.Name, st.Kind, done0, st.Ald?.Cycles ?? 0));
+                while (true)
+                {
+                try
+                {
                 switch (st.Kind)
                 {
                     case StepKind.PumpDown:
@@ -110,6 +123,16 @@ public sealed class ProcessSequencer
                         GasOff(mfc, opened);
                         await VentAsync(st, at, token);
                         break;
+                }
+                break;
+                }
+                catch (SequenceException e) when (OnStall is not null && st.Kind != StepKind.Ald && !_m.Snapshot.SafeState && _m.Snapshot.AllOnline && !token.IsCancellationRequested)
+                {
+                    Report(SequencerState.Running, at, $"流程停住：{e.Message}（等操作員選擇）");
+                    var choice = await OnStall(new StepStall(i, st.Name, e.Message)).WaitAsync(token);
+                    if (choice != StallChoice.Retry) throw new SequenceException($"{e.Message}（操作員選擇中止）");
+                    Report(SequencerState.Running, at, "操作員選擇重試這一步");
+                }
                 }
             }
             EndProcess();

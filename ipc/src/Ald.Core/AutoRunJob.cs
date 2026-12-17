@@ -21,6 +21,8 @@ public sealed class AutoRunJob
     public string Phase { get; private set; } = "";
     public string Step { get; private set; } = "";
     public event Action<SequencerProgress>? Progress;
+    /// <summary>製程段流程停住時問操作員（見 ProcessSequencer.OnStall）。</summary>
+    public Func<StepStall, Task<StallChoice>>? OnStall { get; init; }
     /// <summary>製程段的位置（步驟索引換算回整份配方），寫中斷點檔用。</summary>
     public event Action<RunPosition>? Position;
     private int _offset;
@@ -117,7 +119,7 @@ public sealed class AutoRunJob
     private async Task Sub(ProcessRecipe r, CancellationToken ct, int offset)
     {
         _offset = offset;
-        _proc = new ProcessSequencer(_m, _poll);
+        _proc = new ProcessSequencer(_m, _poll) { OnStall = OnStall };
         _proc.Progress += Forward;
         _proc.Position += p => Position?.Invoke(p with { Step = p.Step + offset });
         var st = await _proc.RunAsync(r, ct);
