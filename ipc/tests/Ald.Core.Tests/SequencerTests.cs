@@ -86,7 +86,7 @@ internal sealed class FakeMachine : IMachine, IHeaterReadback
     public void SetVacuum(VacuumOutputs o) { VacuumCommand = o; Log.Add($"VAC {o}"); }
     public void SetHeater(int ch, double sp, bool en, double ramp = 0) { HeaterSp[ch] = sp; HeaterOn[ch] = en; Log.Add($"HEAT {ch} {sp} {en}"); }
     public double? HeaterSetpoint(int ch) => HeaterOn[ch] ? HeaterSp[ch] : null;
-    public void SetMfc(int ch, double v, bool up) => Mfc[ch] = up ? v : 0;
+    public void SetMfc(int ch, double v, bool up) { Mfc[ch] = up ? v : 0; Log.Add($"MFC {ch} {v} {up}"); }
     public void SetAldValves(ushort mask) => Log.Add($"ALDV {mask}");
     public bool AldPurge;
     public void SetAldPurge(bool open) { AldPurge = open; Log.Add($"PURGE {open}"); }
@@ -270,5 +270,33 @@ public class SequencerTests
         m.Inject(s => s with { SysState = SystemState.Safe, SafeState = true });
         Assert.Equal(SequencerState.Failed, await task);
         Assert.Equal(0, asked);
+    }
+
+    [Fact]
+    public async Task Mfc_ValveOpensBeforeSetpoint_SettlesBeforeAld_ClosesAfterZero()
+    {
+        var m = FakeMachine.Hot();
+        var r = new ProcessRecipe
+        {
+            Name = "ald3",
+            Steps =
+            {
+                ProcessStep.NewAld(new AldRecipe { Cycles = 1, Steps = { new("A", 1, 10) } }, name: "ALD") with
+                {
+                    Mfc = new double?[] { null, null, null, null, null, null, 100, null },
+                },
+                ProcessStep.NewVent(timeoutS: 30),
+            },
+        };
+        var seq = new ProcessSequencer(m, Fast);
+        var t0 = DateTime.Now;
+        var st = await seq.RunAsync(r);
+        Assert.True(st == SequencerState.Done, seq.Step);
+        var log = m.Log;
+        int open = log.IndexOf("MFC 6 0 True"), sp = log.IndexOf("MFC 6 100 True"), start = log.IndexOf("START");
+        Assert.True(open >= 0 && open < sp && sp < start, string.Join(" | ", log));
+        Assert.True(DateTime.Now - t0 >= TimeSpan.FromSeconds(ProcessRecipe.MfcSettleS));      // 進 cycle 前等流量穩定
+        int zero = log.FindIndex(start, x => x == "MFC 6 0 True"), close = log.FindIndex(start, x => x == "MFC 6 0 False");
+        Assert.True(zero > start && close > zero, string.Join(" | ", log));                    // 結束：先歸零再關隔離閥
     }
 }

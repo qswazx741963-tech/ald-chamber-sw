@@ -241,4 +241,32 @@ public class RecipeFileTests
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Templates_HaveNoMfcWarnings_AndOpenFlowBeforeLoop()
+    {
+        foreach (var f in Directory.GetFiles(Path.Combine(Repo.Root, "recipes", "templates"), "*.json"))
+        {
+            var r = RecipeFile.Load(f);
+            Assert.Empty(r.MfcWarnings());
+            var l = r.Loops.OrderBy(x => x.From).First();
+            var before = r.Steps[l.From - 1];
+            Assert.True(before.Mfc is { } m && m.Any(v => v > 0), $"{f}：重複區段前一步要先開載氣");
+            Assert.True(before.TimeS >= ProcessRecipe.MfcSettleS);
+            for (int k = l.From; k <= l.To; k++) Assert.False(r.Steps[k].Mfc is { } mk && mk.Any(v => v is not null), $"{f} Step {k + 1} 區段內不改 MFC");
+        }
+    }
+
+    [Fact]
+    public void MfcSwitchInsideLoop_ShortStep_Warns_ButStillValid()
+    {
+        var r = RecipeFile.Load(Path.Combine(Repo.Root, "recipes", "templates", "ALD_標準範本_O3.json"));
+        var steps = r.Steps.ToList();
+        steps[5] = steps[5] with { Mfc = new double?[] { null, null, 50, null, null, null, null, null } };
+        steps[6] = steps[6] with { Mfc = new double?[] { null, null, 0, null, null, null, null, null } };
+        var w = (r with { Steps = steps }).MfcWarnings().ToList();
+        Assert.Contains(w, x => x.StartsWith("Step 6"));
+        Assert.DoesNotContain(w, x => x.StartsWith("Step 7"));   // Purge 5 s ≥ 3 s
+        Assert.Empty((r with { Steps = steps }).Validate().Where(x => x.Contains("MFC 流量")));
+    }
 }

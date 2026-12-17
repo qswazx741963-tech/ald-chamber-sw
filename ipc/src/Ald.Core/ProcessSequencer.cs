@@ -98,29 +98,34 @@ public sealed class ProcessSequencer
                 switch (st.Kind)
                 {
                     case StepKind.PumpDown:
-                        GasOff(mfc, opened);
+                        await GasOffAsync(mfc, opened, token);
                         await PumpDownAsync(st, at, token);
                         break;
                     case StepKind.HeatCheck:
                         await ApplyPumpingAsync(st, at, token);
                         ApplyValves(st);
-                        ApplyMfc(r, st, mfc, opened);
+                        await ApplyMfcAsync(r, st, mfc, opened, token);
                         await HeatAsync(st, at, token);
                         break;
                     case StepKind.Gas:
                         SetStep(at);
                         await ApplyPumpingAsync(st, at, token);
                         ApplyValves(st);
-                        ApplyMfc(r, st, mfc, opened);
+                        await ApplyMfcAsync(r, st, mfc, opened, token);
                         if (st.End == StepEnd.Pressure) await PressureAsync(st, at, token);
                         else await DelayAsync(st.TimeS, token);
                         break;
                     case StepKind.Ald:
-                        ApplyMfc(r, st, mfc, opened);
+                        // ALD3 閥：載氣（MFC + 前後隔離閥）在 cycle 前開好、流量穩定才開始，cycle 中不動
+                        if (await ApplyMfcAsync(r, st, mfc, opened, token))
+                        {
+                            SetStep($"{at}：等 MFC 流量穩定");
+                            await DelayAsync(ProcessRecipe.MfcSettleS, token);
+                        }
                         mfc = await AldAsync(i, st, at, mfc, done0, token);
                         break;
                     case StepKind.Vent:
-                        GasOff(mfc, opened);
+                        await GasOffAsync(mfc, opened, token);
                         await VentAsync(st, at, token);
                         break;
                 }
@@ -262,24 +267,38 @@ public sealed class ProcessSequencer
     /// 套用這步的 MFC 設定。第一次用到氣體時，整個配方會用到的通道一起開上游閥
     /// （ALD 子步驟才切換的通道也先開，製程板切換時只改流量、不動閥）。
     /// </summary>
-    private void ApplyMfc(ProcessRecipe r, ProcessStep st, double[] cur, bool[] opened)
+    /// <summary>
+    /// 套用這一步的 MFC 設定。第一次用到的通道：先開隔離閥（設定值 0）、等 0.5 s 閥開到位，再給設定值，避免流量衝擊。
+    /// 回傳 true = 有改到流量或開了閥（呼叫端決定要不要等流量穩定）。
+    /// </summary>
+    private async Task<bool> ApplyMfcAsync(ProcessRecipe r, ProcessStep st, double[] cur, bool[] opened, CancellationToken ct)
     {
         var set = st.Mfc;
+        bool any = false;
+        var newly = Enumerable.Range(0, 8).Where(i => r.MfcUsed(i) && !opened[i]).ToList();
+        foreach (var i in newly) { _m.SetMfc(i, 0, true); opened[i] = true; }
+        if (newly.Count > 0) { any = true; await DelayAsync(ValveOpenS, ct); }
         for (int i = 0; i < 8; i++)
         {
-            bool change = set is { } m && i < m.Length && m[i] is not null;
-            if (change) cur[i] = set![i]!.Value;
-            bool open = r.MfcUsed(i);
-            if (change || (open && !opened[i])) _m.SetMfc(i, cur[i], open);
-            if (open) opened[i] = true;
+            bool change = set is { } m && i < m.Length && m[i] is { } v && (Math.Abs(v - cur[i]) > 1e-9 || newly.Contains(i));
+            if (set is { } m2 && i < m2.Length && m2[i] is { } v2) { if (Math.Abs(v2 - cur[i]) > 1e-9) any = true; cur[i] = v2; }
+            if (change || newly.Contains(i)) _m.SetMfc(i, cur[i], opened[i]);
         }
+        return any;
     }
 
-    private void GasOff(double[] cur, bool[] opened)
+    /// <summary>MFC 隔離閥開到位的等待時間（氣動閥約 0.1~0.3 s）。</summary>
+    private const double ValveOpenS = 0.5;
+
+    /// <summary>關氣（正常結束用，跟 SafeStop 不同）：關 ALD 閥 → MFC 設定值歸零、隔離閥還開著讓流量降下來 → 等 1 s → 關隔離閥。</summary>
+    private async Task GasOffAsync(double[] cur, bool[] opened, CancellationToken ct)
     {
         _m.SetAldValves(0);
         _m.SetAldPurge(false);
-        for (int i = 0; i < 8; i++) { _m.SetMfc(i, 0, false); cur[i] = 0; opened[i] = false; }
+        bool wasOpen = opened.Any(x => x);
+        for (int i = 0; i < 8; i++) { _m.SetMfc(i, 0, opened[i]); cur[i] = 0; }
+        if (wasOpen) await DelayAsync(1.0, ct);
+        for (int i = 0; i < 8; i++) { _m.SetMfc(i, 0, false); opened[i] = false; }
     }
 
     /// <returns>這段跑完後的 MFC 設定（下一步的起點）</returns>

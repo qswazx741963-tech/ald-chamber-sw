@@ -39,6 +39,11 @@ public sealed record ProcessRecipe
     public const int MaxExpandedSteps = 2000;
     /// <summary>不在製程板重複區段內的步驟，時間最少要這麼久（IPC 計時精度約 0.2 s）。</summary>
     public const double MinIpcStepS = 1.0;
+    /// <summary>
+    /// MFC 流量穩定時間（s）。2026-12-17 使用者確認 ALD 閥是 Swagelok ALD3 三通閥（載氣從直通段連續流、閥座口打前驅物），
+    /// MFC 前後有氣動隔離閥：隔離閥在重複區段前開好、流量穩定後才進 cycle；重複區段內改流量的步驟至少要這麼久，否則流量來不及到、載氣跟著抖。
+    /// </summary>
+    public const double MfcSettleS = 3.0;
 
     // ------------------------------------------------------------ 常用的單一動作配方
     public static ProcessRecipe Of(string name, params ProcessStep[] steps) => new() { Name = name, Steps = steps.ToList() };
@@ -138,6 +143,37 @@ public sealed record ProcessRecipe
             if (s.Kind == StepKind.Ald && s.Ald is { } a) cur = a.MfcAfter(cur);
         }
         return list;
+    }
+
+    /// <summary>
+    /// MFC 提醒（不擋執行，Recipe 頁存檔 / 檢查時列出）：重複區段內改流量的步驟少於 MfcSettleS。
+    /// ALD3 三通閥的載氣從直通段連續流，區段內改流量會讓載氣跟著抖；固定流量應在區段前一步設好、穩定後再進區段。
+    /// </summary>
+    public IEnumerable<string> MfcWarnings()
+    {
+        var sorted = Loops.OrderBy(l => l.From).ToList();
+        var at0 = MfcAtSteps();
+        foreach (var l in sorted.Where(l => l.From >= 0 && l.To < Steps.Count && l.To >= l.From))
+        {
+            var cur = l.From > 0 ? (double[])at0[l.From - 1].Clone() : new double[8];
+            var bad = new HashSet<int>();
+            for (int pass = 0; pass < 2; pass++)          // 跑兩圈：抓到最後一步 → 第一步的切換
+                for (int k = l.From; k <= l.To; k++)
+                {
+                    var st = Steps[k];
+                    if (!st.UsesMfc || st.Mfc is not { } m) continue;
+                    bool change = false;
+                    for (int c = 0; c < 8 && c < m.Length; c++)
+                        if (m[c] is { } v && Math.Abs(v - cur[c]) > 1e-9) { change = true; cur[c] = v; }
+                    if (change && pass == 1 && st.End == StepEnd.Time && st.TimeS < MfcSettleS) bad.Add(k);
+                    if (change && pass == 0 && st.End == StepEnd.Time && st.TimeS < MfcSettleS && l.Count > 1) bad.Add(k);
+                }
+            foreach (var k in bad.Order())
+                yield return $"Step {k + 1} {Steps[k].Name}：重複區段內改 MFC 流量，這一步建議至少 {MfcSettleS:0} s（MFC 反應約 1~3 s）。固定流量請在區段前一步設好、穩定後再進區段";
+        }
+
+        foreach (var st in Steps.Where(x => x.Kind == StepKind.Ald && x.Ald is not null))
+            foreach (var w in st.Ald!.MfcWarnings()) yield return $"{st.Name}：{w}";
     }
 
     public IEnumerable<string> Validate()

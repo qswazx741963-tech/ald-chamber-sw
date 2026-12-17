@@ -385,10 +385,7 @@ public partial class MainWindow
     private static List<string> Warnings(ProcessRecipe r)
     {
         var w = new List<string>();
-        foreach (var l in r.Loops.Where(r.IsBoardLoop))
-            for (int k = l.From; k <= l.To; k++)
-                if (r.Steps[k].Mfc is { } m && m.Any(v => v is not null) && r.Steps[k].TimeS < 1)
-                    w.Add($"Step {k + 1} 只有 {r.Steps[k].TimeS * 1000:0} ms 卻切換 MFC：MFC 反應約 0.5–1 s，流量可能還沒到位就換下一步");
+        w.AddRange(r.MfcWarnings());   // ALD3 三通閥：重複區段內不建議改流量（2026-12-17）
         var c = r.Compile();
         int firstAld = c.Steps.FindIndex(s => s.Kind == StepKind.Ald);
         if (firstAld < 0) w.Add("沒有交給製程板的 ALD 重複區段");

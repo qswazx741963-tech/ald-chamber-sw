@@ -1,6 +1,6 @@
 {
   "schemaVersion": 5,
-  "_comment": "ALD 標準範本（唯讀，人機「從範本建立」複製後再改）。製程中 Dry pump 直抽（GV 關、Turbo 保持轉速），Turbo 只在製程前後抽底壓。閥：AV1 前驅物、AV2 O2；Step 6 RF1 300 W（RF 接上前不能執行）。溫度、流量、時間都是示意值，請依實際製程修改。",
+  "_comment": "ALD 標準範本（唯讀，人機「從範本建立」複製後再改）。製程中 Dry pump 直抽（GV 關、Turbo 保持轉速），Turbo 只在製程前後抽底壓。閥：AV1 前驅物、AV2 O2；Step 6 RF1 300 W（RF 接上前不能執行）。溫度、流量、時間都是示意值，請依實際製程修改。 2026-12-17：ALD 閥是 Swagelok ALD3 三通閥（載氣從直通段連續流），MFC 依 O3 P&ID Rev.3（MFC-7 載氣、MFC-1 PN2、MFC-3 O2）；MFC 與前後隔離閥在重複區段前一步開好、通氣穩定 30 s 才進 cycle，區段內不改流量，關氣抽乾淨時才歸零。",
   "name": "ALD 標準範本（PEALD）",
   "description": "抽底壓 → 確認溫度 → 製程抽氣通氣 → ALD ×100 → 關氣抽乾淨 → N2 清管 ×3 → 抽底壓清腔",
   "revision": 0,
@@ -59,7 +59,7 @@
       }
     },
     {
-      "name": "切製程抽氣、通氣穩定",
+      "name": "切製程抽氣、載氣與 O2 通氣穩定",
       "kind": "gas",
       "end": "time",
       "pumping": "process",
@@ -71,12 +71,12 @@
       "timeS": 30,
       "mfc": [
         null,
+        null,
+        50,
+        null,
+        null,
+        null,
         100,
-        null,
-        null,
-        null,
-        null,
-        null,
         null
       ]
     },
@@ -86,7 +86,7 @@
       "end": "time",
       "pumping": "hold",
       "pressureRising": false,
-      "valves": 1,
+      "valves": 32,
       "purge": false,
       "rf1W": 0,
       "rf2W": 0,
@@ -110,21 +110,11 @@
       "end": "time",
       "pumping": "hold",
       "pressureRising": false,
-      "valves": 2,
+      "valves": 0,
       "purge": false,
       "rf1W": 300,
       "rf2W": 0,
-      "timeS": 2,
-      "mfc": [
-        null,
-        null,
-        null,
-        null,
-        null,
-        50,
-        null,
-        null
-      ]
+      "timeS": 2
     },
     {
       "name": "Purge",
@@ -136,17 +126,7 @@
       "purge": false,
       "rf1W": 0,
       "rf2W": 0,
-      "timeS": 5,
-      "mfc": [
-        null,
-        null,
-        null,
-        null,
-        null,
-        0,
-        null,
-        null
-      ]
+      "timeS": 5
     },
     {
       "name": "關氣抽乾淨",
@@ -183,10 +163,10 @@
       "rf2W": 0,
       "timeS": 20,
       "mfc": [
-        null,
-        null,
-        null,
         100,
+        null,
+        null,
+        null,
         null,
         null,
         null,
