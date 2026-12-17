@@ -1,6 +1,7 @@
 using System.Text;
 using Ald.Core;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 
 namespace Ald.Hmi;
@@ -12,6 +13,47 @@ public partial class MainWindow
 {
     private DateTime? _busySince;
 
+    /// <summary>晶圓處理狀態（依晶圓編號，沒編號用 ""）：跑片開始 = 處理中，結束 = 完成 / 中止。</summary>
+    private readonly Dictionary<string, WaferStage> _waferStages = new();
+    private WaferStage StageOf(string id) => _waferStages.TryGetValue(id, out var st) ? st : WaferStage.Unprocessed;
+    private WaferStage LlStage => StageOf(_wafers?.Loadlock == true ? _wafers.LoadlockId : "\0");
+    private WaferStage PmStage => StageOf(_wafers?.Pm == true ? _wafers.PmId : "\0");
+    private void SetWaferStage(string id, WaferStage st) { lock (_waferStages) _waferStages[id] = st; }
+
+    private static string WaferText(bool? has, string id, WaferStage st) => has switch
+    {
+        true => $"{(id.Length > 0 ? id : "有片")}（{WaferColors.Text(st)}）",
+        false => "無片",
+        null => "不明",
+    };
+
+    private static string LlP(MachineSnapshot s) => s.LoadlockPressureUnderRange ? "< 1 Torr"
+        : double.IsNaN(s.LoadlockPressureTorr) ? "--- Torr" : $"{s.LoadlockPressureTorr:0.0} Torr";
+
+    /// <summary>Loadlock 狀態文字與燈號。</summary>
+    private (string, Health) LlStateText(MachineSnapshot s)
+    {
+        var h = ModuleHealth(Modules.First(x => x.Name == "LL"), s, _m!.Alarms.Active);
+        string t = !s.Connected || !s.LoadlockFresh ? "離線" : h == Health.Alarm ? "異常"
+            : XferRunning ? "傳片中" : s.LoadlockBusy ? "動作中" : "待機";
+        return (t, h == Health.Offline ? Health.Alarm : h);
+    }
+
+    /// <summary>PM 狀態文字與燈號：離線 / 異常 / 維修 / 製程中 / 待機。</summary>
+    private (string, Health) PmStateText(MachineSnapshot s, string run)
+    {
+        var act = _m!.Alarms.Active;
+        var h = Worst(new[] { "製程", "加熱", "真空", "馬達" }.Select(n => ModuleHealth(Modules.First(x => x.Name == n), s, act)));
+        if (!s.Connected) return ("離線", Health.Offline);
+        if (s.SafeState) return ("安全狀態（需 Reset）", Health.Alarm);
+        if (h == Health.Alarm || h == Health.Offline) return ("異常", Health.Alarm);
+        if (_chamber?.State.PmMaintenance == true) return ($"維修中（{_chamber.State.Reason}）", Health.Warning);
+        if (_heatJob?.State == SequencerState.Running) return (_heatJob.Up ? "升溫中" : "降溫中", h);
+        if (_recovery?.State == SequencerState.Running) return ("一鍵復原中", h);
+        if (run.Length > 0) return (s.AldRunning ? "製程中（ALD）" : "執行中", h);
+        return ("待機", h);
+    }
+
     private string RunningText(out string step)
     {
         step = "";
@@ -19,6 +61,7 @@ public partial class MainWindow
         if (SequenceRunning) { step = RunStep; return _runName; }
         if (XferRunning) { step = _xfer!.Step; return "傳片"; }
         if (LeakRunning) { step = _leak!.Step; return "漏率測試"; }
+        if (CanActive) { step = _can!.Current.Title; return $"換鋼瓶（{_can.Port.Title}）"; }
         return "";
     }
 
@@ -35,16 +78,18 @@ public partial class MainWindow
         string llId = _wafers?.Loadlock == true ? _wafers.LoadlockId : "", pmId = _wafers?.Pm == true ? _wafers.PmId : "";
         string elapsed = _busySince is { } t0 ? (DateTime.Now - t0).ToString(@"hh\:mm\:ss") : "";
 
-        // Chamber 卡：狀態、晶圓、配方 / 步驟、經過時間、進度（ALD cycle 或批次片數）
-        var c = new StringBuilder();
-        c.AppendLine($"狀態  {(!s.Connected ? "未連線" : s.SafeState ? "安全狀態" : run.Length > 0 ? "執行中" : "待機")}");
-        c.AppendLine($"晶圓  PM {WaferMap.Text(_wafers?.Pm)}{(pmId.Length > 0 ? " " + pmId : "")}");
-        c.AppendLine($"流程  {(run.Length > 0 ? run : "-")}");
-        if (step.Length > 0) c.AppendLine($"步驟  {step}");
-        if (elapsed.Length > 0) c.AppendLine($"經過  {elapsed}");
-        c.Append($"Heater {(s.HeaterAtProcess ? "Process" : s.HeaterDown ? "下位" : "移動中")}  Lift {(s.WaferLiftUp ? "上" : s.WaferLiftDown ? "下" : "動作中")}");
-        if (BatchWaiting) c.Append($"\n⚠ 等人員：{_batch!.Prompt}");
-        C<TextBlock>("TxtChamber").Text = c.ToString();
+        // 腔體摘要（規格書 3.5 #4）：Loadlock、PM 各一列（狀態、晶圓、壓力），點一列跳到該分頁
+        var (llState, llH) = LlStateText(s);
+        var (pmState, pmH) = PmStateText(s, run);
+        C<Ellipse>("LmpSumLl").Fill = HealthBrush(llH);
+        C<Ellipse>("LmpSumPm").Fill = HealthBrush(pmH);
+        C<TextBlock>("TxtSumLl").Text =
+            $"Loadlock  {llState}\n晶圓 {WaferText(_wafers?.Loadlock, llId, LlStage)}  {LlP(s)}";
+        C<TextBlock>("TxtSumPm").Text =
+            $"PM        {pmState}\n晶圓 {WaferText(_wafers?.Pm, pmId, PmStage)}  {PmP(s)} Torr" +
+            (run.Length > 0 ? $"\n{run}{(step.Length > 0 ? "：" + step : "")}" : "") +
+            (elapsed.Length > 0 ? $"\n經過 {elapsed}" : "") +
+            (BatchWaiting ? $"\n⚠ 等人員：{_batch!.Prompt}" : "");
 
         var ald = m.LastAld;
         var prg = C<ProgressBar>("PrgRun");
@@ -63,23 +108,6 @@ public partial class MainWindow
         }
         else { prg.Value = 0; C<TextBlock>("TxtProgress").Text = run.Length > 0 ? "" : "沒有流程在執行"; }
 
-        var v = new StringBuilder();
-        v.AppendLine($"PM 互鎖  {PmP(s)}");
-        v.AppendLine($"Barocel  {P(s.ManometerTorr)}");
-        v.AppendLine($"Ion      {P(s.IonGaugeTorr)}");
-        v.AppendLine($"Foreline {P(s.ForelineTorr)}");
-        v.Append("（Torr）");
-        if (s.VacuumBlocked != VacuumOutputs.None) v.Append($"\n⚠ 互鎖擋下 {s.VacuumBlocked}");
-        C<TextBlock>("TxtVac").Text = v.ToString();
-
-        var l = new StringBuilder();
-        string llp = s.LoadlockPressureUnderRange ? "< 1 Torr" : double.IsNaN(s.LoadlockPressureTorr) ? "---" : $"{s.LoadlockPressureTorr:0.0} Torr";
-        l.AppendLine($"晶圓 {WaferMap.Text(_wafers?.Loadlock)}{(llId.Length > 0 ? " " + llId : "")}");
-        l.AppendLine($"壓力 {llp}{(s.LoadlockPressureSuspect ? "（不可信）" : "")}");
-        l.AppendLine($"SV {SvText[(int)s.SlitValve % 6]}  Z {s.ArmZ}");
-        l.Append($"手臂 {s.ArmPosSteps} step{(s.LoadlockAlarm != 0 ? $"\n⚠ 警報 {s.LoadlockAlarm}" : "")}");
-        C<TextBlock>("TxtLlDetail").Text = l.ToString();
-
         // 加熱：只列有開的組（常駐設定），沒開的組不佔版面
         var h = new StringBuilder();
         var names = m.Config.Heaters.Channels;
@@ -96,9 +124,15 @@ public partial class MainWindow
         C<TextBlock>("TxtHeat").Text = h.ToString();
 
         var mfc = m.Config.Mfc.Channels;
-        C<OverviewView>("Ov").Update(new OverviewModel(s, _wafers?.Loadlock, _wafers?.Pm,
+        int chuck = Math.Max(0, names.ToList().FindIndex(x => x.Name.StartsWith("CHUCK", StringComparison.OrdinalIgnoreCase)));
+        var om = new OverviewModel(s, _wafers?.Loadlock, _wafers?.Pm,
             llId, pmId,
-            s.AldRunning || s.SysState == SystemState.Process, m.Config.Transfer.ArmPmSteps,
-            mfc.Select(c => c.Name).ToArray()));
+            s.AldRunning || s.SysState == SystemState.Process, XferRunning,
+            mfc.Select(c => c.Name).ToArray(), mfc.Select(c => c.Unit).ToArray(), m.MfcSetpoints, _valveNames,
+            m.Config.Process.AldValveCount,
+            s.TempC.Length > chuck ? s.TempC[chuck] : double.NaN, m.HeaterSetpoint(chuck), LlStage, PmStage);
+        // 三頁共用同一張圖（主頁 / Loadlock / PM），只畫看得到的那一張
+        foreach (var n in new[] { "Ov", "OvLl", "OvPm" })
+            if (C<OverviewView>(n) is { IsEffectivelyVisible: true } ov) ov.Update(om);
     }
 }

@@ -23,9 +23,22 @@ public partial class MainWindow
     };
     private readonly CheckBox[] _vacChk = new CheckBox[VacItems.Length];
     private readonly CheckBox[] _aldChk = new CheckBox[7];
+    private CheckBox? _purgeChk;
 
-    /// <summary>同步命令：成功寫狀態列 + 操作記錄；被拒（超上限、互鎖）顯示原因。</summary>
-    private void Cmd(string what, Action act)
+    /// <summary>先跳確認視窗，按「確定」才送出（規格書第 5 章）。</summary>
+    /// <param name="detail">確認視窗內文（目前值 → 新值、會影響什麼）；null = 一般說明</param>
+    private async void Cmd(string what, Action act, bool danger = false, string? detail = null)
+    {
+        if (!await Confirm(what, detail ?? "按「確定」送出命令；主控板與執行板的互鎖仍然有效，不准的動作會被擋下。", danger))
+        {
+            _status = $"{what}：已取消";
+            return;
+        }
+        CmdNow(what, act);
+    }
+
+    /// <summary>同步命令（已確認過）：成功寫狀態列 + 操作記錄；被拒（超上限、互鎖）顯示原因。</summary>
+    private void CmdNow(string what, Action act)
     {
         try { act(); _status = $"{what}：已送出"; _alarmLog?.Add(OpSource, "Info", what, evt: "OPERATOR"); }
         catch (Exception e) { _status = $"{what}：被拒（{e.Message}）"; _alarmLog?.Add(OpSource, "Warning", _status, evt: "OPERATOR"); }
@@ -42,8 +55,13 @@ public partial class MainWindow
             {
                 if (_m is null) return;
                 bool on = cb.IsChecked == true;
-                var cmd = on ? _m.VacuumCommand | bit : _m.VacuumCommand & ~bit;
-                Cmd($"{text} {(on ? "開" : "關")}", () => _m.SetVacuum(cmd));
+                bool danger = on && bit == VacuumOutputs.ChamberVent && PmDangerous(out var why);
+                Cmd($"{text} {(on ? "開" : "關")}", () =>
+                {
+                    var now = _m.VacuumCommand;   // 確認視窗開著時別的命令可能改過，以按確定當下為準
+                    _m.SetVacuum(on ? now | bit : now & ~bit);
+                }, danger, $"{text}：目前{(_m.VacuumCommand.HasFlag(bit) ? "開" : "關")} → {(on ? "開" : "關")}" +
+                   (bit == VacuumOutputs.ChamberVent && on ? "\nPM 會回到大氣。" + (danger ? $"\n注意：{PmDangerousText()}" : "") : ""));
             };
             _vacChk[i] = cb;
             vac.Children.Add(cb);
@@ -63,24 +81,32 @@ public partial class MainWindow
                 Cmd($"ALD V{b + 1} {(cb.IsChecked == true ? "開" : "關")}", () => _m.SetAldValves(mask));
             };
             _aldChk[i] = cb;
+            cb.IsVisible = i < (_m?.Config.Process.AldValveCount ?? 7);   // 沒裝的閥不顯示
             ald.Children.Add(cb);
         }
+        _purgeChk = new CheckBox { Content = "ALD VALVE PURGE", Margin = new(0, 0, 12, 0) };
+        _purgeChk.Click += (_, _) =>
+        {
+            if (_m is null) return;
+            bool on = _purgeChk.IsChecked == true;
+            Cmd($"ALD VALVE PURGE {(on ? "開" : "關")}", () => _m.SetAldPurge(on));
+        };
+        ald.Children.Add(_purgeChk);
         C<Button>("BtnAldAllOff").Click += (_, _) => { if (_m is not null) Cmd("ALD 閥全關", () => _m.SetAldValves(0)); };
 
         if (_m is null) return;
         var cfg = _m.Config;
 
-        C<Button>("BtnGoHeat").Click += (_, _) => C<TabControl>("Tabs").SelectedItem = Tab("加熱");
 
         // MFC
         var cmbM = C<ComboBox>("CmbMfc");
-        cmbM.ItemsSource = cfg.Mfc.Channels.Select((c, i) => $"{i + 1} {c.Name}（{c.Use}）").ToList();
+        RefreshManualMfcList();
         cmbM.SelectionChanged += (_, _) =>
         {
             int ch = cmbM.SelectedIndex;
             if (ch < 0) return;
-            C<NumericUpDown>("NumMfc").Maximum = (decimal)cfg.Mfc.Channels[ch].FullScale;
-            C<TextBlock>("TxtMfcUnit").Text = $"設定 {cfg.Mfc.Channels[ch].Unit}";
+            C<NumericUpDown>("NumMfc").Maximum = (decimal)_m.Config.Mfc.Channels[ch].FullScale;
+            C<TextBlock>("TxtMfcUnit").Text = $"設定 {_m.Config.Mfc.Channels[ch].Unit}";
         };
         cmbM.SelectedIndex = 1;
         C<Button>("BtnMfcApply").Click += (_, _) =>
@@ -88,7 +114,7 @@ public partial class MainWindow
             int ch = cmbM.SelectedIndex;
             double v = (double)(C<NumericUpDown>("NumMfc").Value ?? 0);
             bool up = C<CheckBox>("ChkMfcUp").IsChecked == true;
-            Cmd($"MFC {ch + 1} → {v:0.0} {cfg.Mfc.Channels[ch].Unit}{(up ? "，開上游閥" : "")}", () => _m.SetMfc(ch, v, up));
+            Cmd($"MFC {ch + 1} → {v:0.0} {_m.Config.Mfc.Channels[ch].Unit}{(up ? "，開上游閥" : "")}", () => _m.SetMfc(ch, v, up));
         };
         C<Button>("BtnMfcOff").Click += (_, _) => { int ch = cmbM.SelectedIndex; Cmd($"MFC {ch + 1} 關", () => _m.SetMfc(ch, 0, false)); };
         C<Button>("BtnMfcAllOff").Click += (_, _) => Cmd("MFC 全部關閉", () => { for (int i = 0; i < 8; i++) _m.SetMfc(i, 0, false); });
@@ -118,6 +144,16 @@ public partial class MainWindow
 
     private bool ManualLocked(MachineSnapshot s) => !s.Connected || Busy || !Can(Permission.ManualControl);
 
+    /// <summary>手動頁 MFC 下拉選單（MFC 規格改過要重新整理，選的通道不變）。</summary>
+    private void RefreshManualMfcList()
+    {
+        if (_m is null) return;
+        var cmb = C<ComboBox>("CmbMfc");
+        int sel = cmb.SelectedIndex;
+        cmb.ItemsSource = _m.Config.Mfc.Channels.Select((c, i) => $"{i + 1} {c.Name}（{c.Use}）").ToList();
+        if (sel >= 0) cmb.SelectedIndex = sel;
+    }
+
     private void RenderManual(MachineSnapshot s)
     {
         if (_m is null) return;
@@ -142,6 +178,7 @@ public partial class MainWindow
         C<TextBlock>("TxtVacFb").Text = fb.ToString();
 
         for (int i = 0; i < 7; i++) _aldChk[i].IsChecked = (s.AldValves >> i & 1) != 0;
+        if (_purgeChk is not null) _purgeChk.IsChecked = s.AldPurgeOpen;
 
         int m = C<ComboBox>("CmbMfc").SelectedIndex;
         if (m >= 0)

@@ -23,6 +23,8 @@ public sealed record MachineConfig
     public LeakTestConfig LeakTest { get; init; } = new();
     public TowerConfig Tower { get; init; } = new();
     public ProcessHwConfig Process { get; init; } = new();
+    public RecoveryConfig Recovery { get; init; } = new();
+    public CanisterConfig Canister { get; init; } = new();
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -56,9 +58,19 @@ public sealed record MachineConfig
         if (Transfer.HeaterProcessSteps is < 0 or > 2_000_000) yield return "transfer.heaterProcessSteps 需在 0–2000000";
         if (Transfer.HeaterSpeedSps is < 1 or > 20000) yield return "transfer.heaterSpeedSps 需在 1–20000";
         if (Hmi.IdleLogoutMinutes is < 1 or > 1440) yield return "hmi.idleLogoutMinutes 需在 1–1440";
+        if (Recovery.PurgeMfc is < 0 or > 8) yield return "recovery.purgeMfc 需在 0–8（0 = 不用 MFC）";
+        if (Recovery.CheckpointEveryCycles is < 1 or > 10000) yield return "recovery.checkpointEveryCycles 需在 1–10000";
+        if (Heaters.HeatUpTimeoutMin is < 1 or > 600) yield return "heaters.heatUpTimeoutMin 需在 1–600";
         foreach (var (h, i) in Heaters.Channels.Select((h, i) => (h, i)))
             if (h.LimitDegC is < 0 or > 650) yield return $"heaters.channels[{i}].limitDegC 需在 0–650";
         if (Interlock.SvBelowTorr is <= 0 or > 10) yield return "interlock.svBelowTorr 需在 0–10";
+        if (Interlock.ForelineOffMaxS is < 5 or > 600) yield return "interlock.forelineOffMaxS 需在 5–600";
+        if (Interlock.ForelineWarnTorr is < 0 or > 60) yield return "interlock.forelineWarnTorr 需在 0–60";
+        if (Interlock.ForelineMaxTorr is < 0 or > 60) yield return "interlock.forelineMaxTorr 需在 0–60";
+        if (Interlock.ForelineWarnTorr > 0 && Interlock.ForelineMaxTorr > 0 && Interlock.ForelineMaxTorr < Interlock.ForelineWarnTorr)
+            yield return "interlock.forelineMaxTorr 不能小於 forelineWarnTorr";
+        if (Interlock.ForelineDebounceMs is < 0 or > 10000) yield return "interlock.forelineDebounceMs 需在 0–10000";
+        if (Interlock.GvOpenMaxTorr is < 0 or > 60) yield return "interlock.gvOpenMaxTorr 需在 0–60";
         if (LeakTest.Gauge.ToLowerInvariant() is not ("chamberiongauge" or "chambermanometer" or "chamberconvectron"))
             yield return "leakTest.gauge 需為 chamberIonGauge / chamberManometer / chamberConvectron";
         if (Tower.BlinkMs is < 100 or > 5000) yield return "tower.blinkMs 需在 100–5000";
@@ -67,7 +79,12 @@ public sealed record MachineConfig
             yield return "leakTest 壓力設定錯誤（需 abortAboveTorr > startBelowTorr > 0）";
         if (LeakTest.MeasureS is < 10 or > 7200) yield return "leakTest.measureS 需在 10–7200";
         if (Process.AldValveNames.Count != 7) yield return "process.aldValveNames 需 7 個（V1~V7）";
+        if (Process.AldValveCount is < 1 or > 7) yield return "process.aldValveCount 需在 1~7";
         if (Process.Rf1MaxW < 0 || Process.Rf2MaxW < 0) yield return "process.rf1MaxW / rf2MaxW 不能是負數";
+        if (Canister.PrePurgeCycles is < 1 or > 200 || Canister.PostPurgeCycles is < 1 or > 200) yield return "canister.prePurgeCycles / postPurgeCycles 需在 1–200";
+        if (!(Canister.PumpTorr > 0) || !(Canister.FillTorr > Canister.PumpTorr) || Canister.FillTorr > 700) yield return "canister 壓力設定錯誤（需 700 ≥ fillTorr > pumpTorr > 0）";
+        if (Canister.CoolBelowDegC is < 15 or > 200) yield return "canister.coolBelowDegC 需在 15–200";
+        if (Canister.LeakMeasureS is < 10 or > 3600) yield return "canister.leakMeasureS 需在 10–3600";
         if (Gauges.Find(Gauges.PmInterlockGauge) is null) yield return $"gauges.pmInterlockGauge 指到不存在的壓力計 {Gauges.PmInterlockGauge}";
     }
 
@@ -78,6 +95,7 @@ public sealed record MachineConfig
         SvBelowTorr = Interlock.SvBelowTorr,
         SvMaxDiffTorr = Interlock.SvMaxDiffMtorr / 1000.0,
         LoadlockZEnabled = Interlock.LoadlockZEnabled,
+        ProcessMode = Process.DefaultMode,
     };
 }
 
@@ -109,6 +127,17 @@ public sealed record InterlockConfig
     public bool LoadlockZEnabled { get; init; } = true;
     public int LoadlockStaleMs { get; init; } = 500;
     public int ArmSafePosSteps { get; init; } = 5894;
+    /// <summary>Turbo 沒有前級可承受的秒數（主控板 HR IL_FORELINE_OFF_MAX_S，5~600）：LL 粗抽暫關前級閥超過就停 LL 粗抽；
+    /// 製程中前級壓力高隔離 Turbo 超過就停 Turbo。</summary>
+    public int ForelineOffMaxS { get; init; } = 60;
+    /// <summary>防 Turbo 回壓（2026-12-17）：前級警告值。GV 關（製程 Dry pump 抽）時超過 → 隔離 Turbo、製程繼續。0 = 不檢查。暫定，請依 Turbo 手冊修改。</summary>
+    public double ForelineWarnTorr { get; init; } = 2.0;
+    /// <summary>前級上限：GV 開（Turbo 抽腔體）時超過 → 關 GV、停 Turbo。0 = 不檢查。暫定。</summary>
+    public double ForelineMaxTorr { get; init; } = 5.0;
+    /// <summary>超過門檻要持續多久才動作（ms）。</summary>
+    public int ForelineDebounceMs { get; init; } = 2000;
+    /// <summary>開 Turbo GV 時 PM 壓力上限（Torr），0 = 不檢查。</summary>
+    public double GvOpenMaxTorr { get; init; } = 1.0;
 }
 
 public sealed record GaugeConfig
@@ -153,12 +182,76 @@ public sealed record MfcChannelConfig
 public sealed record MfcConfig
 {
     public List<MfcChannelConfig> Channels { get; init; } = new();
+    /// <summary>人機「MFC 規格」存檔位置（2026-11-25）：有這個檔就以它為準，沒有就用上面的 channels。</summary>
+    public string SpecPath { get; init; } = "data/mfc.json";
+}
+
+/// <summary>
+/// MFC 規格（名稱 / 氣體、用途、滿刻度、單位）在人機設定（2026-11-25 使用者要求）。
+/// 製程板只認 % 滿刻度，換算在 IPC，所以改滿刻度不用動韌體；改完立即生效（之後下的設定值照新滿刻度換算）。
+/// </summary>
+public static class MfcSpecs
+{
+    public const int Count = 8;
+    private static readonly JsonSerializerOptions Opt = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true, WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>讀檔；沒有檔案或內容不合格就用 config 的預設。</summary>
+    public static List<MfcChannelConfig> Load(string path, IReadOnlyList<MfcChannelConfig> fallback)
+    {
+        try
+        {
+            if (File.Exists(path) && JsonSerializer.Deserialize<List<MfcChannelConfig>>(File.ReadAllText(path), Opt) is { Count: Count } a
+                && !Validate(a).Any())
+                return a;
+        }
+        catch (Exception) { /* 用預設 */ }
+        return fallback.ToList();
+    }
+
+    public static IEnumerable<string> Validate(IReadOnlyList<MfcChannelConfig> ch)
+    {
+        if (ch.Count != Count) { yield return $"MFC 需 {Count} 組"; yield break; }
+        for (int i = 0; i < ch.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(ch[i].Name)) yield return $"MFC {i + 1} 請填名稱";
+            if (!(ch[i].FullScale > 0) || ch[i].FullScale > 1_000_000) yield return $"MFC {i + 1} 滿刻度需大於 0";
+            if (string.IsNullOrWhiteSpace(ch[i].Unit)) yield return $"MFC {i + 1} 請填單位";
+        }
+    }
+
+    public static void Save(string path, IReadOnlyList<MfcChannelConfig> ch)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(ch, Opt));
+        File.Move(path + ".tmp", path, overwrite: true);
+    }
+
+    /// <summary>兩版差異（記操作記錄用），例如「MFC 2 滿刻度 200 → 500」。</summary>
+    public static List<string> Diff(IReadOnlyList<MfcChannelConfig> a, IReadOnlyList<MfcChannelConfig> b)
+    {
+        var d = new List<string>();
+        for (int i = 0; i < Math.Min(a.Count, b.Count); i++)
+        {
+            if (a[i].Name != b[i].Name) d.Add($"MFC {i + 1} 名稱 {a[i].Name} → {b[i].Name}");
+            if (a[i].Use != b[i].Use) d.Add($"MFC {i + 1} 用途 {a[i].Use} → {b[i].Use}");
+            if (a[i].FullScale != b[i].FullScale) d.Add($"MFC {i + 1} 滿刻度 {a[i].FullScale:0.###} → {b[i].FullScale:0.###}");
+            if (a[i].Unit != b[i].Unit) d.Add($"MFC {i + 1} 單位 {a[i].Unit} → {b[i].Unit}");
+        }
+        return d;
+    }
 }
 
 public sealed record HeaterChannelConfig
 {
     public string Name { get; init; } = "";
     public double LimitDegC { get; init; }
+    /// <summary>前驅物鋼瓶（一鍵升溫第 2 批）。null = 依名稱判斷（PRECURSOR1~n、BUBBLER）。</summary>
+    public bool? Source { get; init; }
 }
 
 public sealed record HeatersConfig
@@ -166,6 +259,14 @@ public sealed record HeatersConfig
     public List<HeaterChannelConfig> Channels { get; init; } = new();
     /// <summary>加熱常駐設定檔（HeaterPreset），斷電重開後用來比對 / 恢復。</summary>
     public string PresetPath { get; init; } = "data/heaters.json";
+    /// <summary>一鍵升溫的溫度組合檔。</summary>
+    public string ProfilesPath { get; init; } = "data/heater-profiles.json";
+    /// <summary>一鍵升溫：單組超過幾分鐘沒到溫發警告（管路沒到溫時鋼瓶不升溫）。</summary>
+    public double HeatUpTimeoutMin { get; init; } = 45;
+    /// <summary>到溫判斷 ±°C。</summary>
+    public double AtTempToleranceC { get; init; } = 3;
+    /// <summary>一鍵降溫：鋼瓶降到原設定以下幾 °C 才關管路與腔體。</summary>
+    public double CoolDownMarginC { get; init; } = 10;
 }
 
 /// <summary>傳片流程（TransferSequencer）。</summary>
@@ -212,6 +313,8 @@ public sealed record ProcessHwConfig
 {
     /// <summary>V1~V7 接的管路預設名稱（配方編輯頁顯示用，例如 "TMA"、"N2 Purge"、"O3"）。人機改過就以 ValveNamesPath 的檔案為準。</summary>
     public List<string> AldValveNames { get; init; } = ["", "", "", "", "", "", ""];
+    /// <summary>實機裝了幾顆 ALD 閥（1~7，2026-11-25 本機 6 顆）：人機只顯示 / 只能勾前幾顆，配方用到超過的閥會擋。製程板暫存器仍是 V1~V7。</summary>
+    public int AldValveCount { get; init; } = 7;
     /// <summary>人機「閥管路名稱」存檔位置。</summary>
     public string ValveNamesPath { get; init; } = "data/ald-valves.json";
     /// <summary>RF 功率上限（W），0 = 沒有這台。預計鎧泰 600 W / 300 W。</summary>
@@ -221,6 +324,12 @@ public sealed record ProcessHwConfig
     public bool RfReady { get; init; }
     /// <summary>O3 產生器控制已接上。硬體確認前為 false。</summary>
     public bool O3Ready { get; init; }
+    /// <summary>第一次開機（沒有 ModePath 檔）用的製程模式；null = 不給預設，要工程師先選。之後以人機切換存的檔為準。</summary>
+    public ProcessMode? DefaultMode { get; init; } = ProcessMode.Peald;
+    /// <summary>目前製程模式存檔位置（人機切換時寫入）。</summary>
+    public string ModePath { get; init; } = "data/process-mode.json";
+    /// <summary>跑配方前比對製程板 KIT_ID 與模式設定。KIT_ID 編碼插頭接好前可暫設 false（只比對模式與配方）。</summary>
+    public bool RequireKitId { get; init; } = true;
 
     public string ValveLabel(int v) => ValveNames.Label(AldValveNames, v);
 }
@@ -253,6 +362,50 @@ public static class ValveNames
     }
 }
 
+/// <summary>一鍵復原與中斷點（規格書 3.4）。</summary>
+public sealed record RecoveryConfig
+{
+    public string CheckpointPath { get; init; } = "data/checkpoint.json";
+    public string ChamberStatePath { get; init; } = "data/chamber.json";
+    /// <summary>ALD 每幾個 cycle 寫一次中斷點。</summary>
+    public int CheckpointEveryCycles { get; init; } = 10;
+    /// <summary>清除殘氣：開 ALD VALVE PURGE 與吹掃 MFC 的秒數（0 = 不吹掃，直接抽氣）。</summary>
+    public double PurgeS { get; init; } = 60;
+    /// <summary>吹掃用 MFC 通道（1~8，0 = 不開 MFC，只開 ALD VALVE PURGE）。</summary>
+    public int PurgeMfc { get; init; }
+    /// <summary>吹掃流量（MFC 設定單位）。</summary>
+    public double PurgeFlow { get; init; }
+    /// <summary>抽到多少 Torr 算完成（基礎壓力）。</summary>
+    public double BaseTorr { get; init; } = 5e-3;
+    public double PumpTimeoutS { get; init; } = 1800;
+}
+
+/// <summary>換鋼瓶程序（2026-12-17，保養頁）的清管 / 驗漏參數。數值為暫定，依前驅物與實機調整。</summary>
+public sealed record CanisterConfig
+{
+    /// <summary>6 口鋼瓶設定與更換紀錄。</summary>
+    public string Path { get; init; } = "data/canisters.json";
+    /// <summary>換鋼瓶進行中狀態（斷電後可續做）。</summary>
+    public string ChangePath { get; init; } = "data/canister-change.json";
+    public int PrePurgeCycles { get; init; } = 20;
+    public int PostPurgeCycles { get; init; } = 10;
+    /// <summary>清管抽真空到多少 Torr（經 ALD 閥、Chamber 粗抽、Dry pump）。</summary>
+    public double PumpTorr { get; init; } = 0.1;
+    /// <summary>抽到之後再抽幾秒。</summary>
+    public double PumpHoldS { get; init; } = 30;
+    /// <summary>充 N2（載氣 MFC 經旁通閥）到多少 Torr（看 Chamber 壓力）。</summary>
+    public double FillTorr { get; init; } = 20;
+    /// <summary>載氣流量（MFC 設定單位）。</summary>
+    public double CarrierFlow { get; init; } = 200;
+    /// <summary>鋼瓶降到幾 °C 以下才准拆。</summary>
+    public double CoolBelowDegC { get; init; } = 40;
+    /// <summary>驗漏（升壓率）量測秒數與上限。</summary>
+    public double LeakMeasureS { get; init; } = 120;
+    public double LeakLimitMtorrPerMin { get; init; } = 1.0;
+    /// <summary>自動步驟中單一等待（抽 / 充 / 降溫 / 升溫）的逾時。</summary>
+    public double StepTimeoutS { get; init; } = 1800;
+}
+
 /// <summary>人機設定。</summary>
 public sealed record HmiConfig
 {
@@ -263,6 +416,15 @@ public sealed record HmiConfig
     public string DefaultAdminPasswordHash { get; init; } = "";
     /// <summary>幾分鐘沒有操作自動登出。</summary>
     public int IdleLogoutMinutes { get; init; } = 30;
+    /// <summary>機台序號（原廠服務碼用，也顯示在系統頁）。</summary>
+    public string MachineSerial { get; init; } = "";
+    /// <summary>
+    /// 原廠服務碼金鑰（設備商保管，出貨時寫入）。空白 = 不能用原廠服務登入。
+    /// 當天服務碼 = HMAC-SHA256(金鑰, 序號|日期) 取 8 位數字，見 Ald.Core.ServiceCode。
+    /// </summary>
+    public string ServiceKey { get; init; } = "";
+    /// <summary>Chuck 超過這個溫度時 Vent / 中止算危險動作（確認視窗要勾「我已確認」）。</summary>
+    public double VentHotDegC { get; init; } = 80;
 }
 
 public sealed record DataLogConfig

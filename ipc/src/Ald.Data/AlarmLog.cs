@@ -67,7 +67,10 @@ public sealed class AlarmLog : IDisposable
     /// <summary>
     /// 查詢事件記錄（新的在前）。level = null 全部；keyword 比對來源與訊息（不分大小寫）。
     /// </summary>
-    public IReadOnlyList<Row> Query(DateTime from, DateTime to, string? level = null, string? keyword = null, int limit = 5000)
+    /// <param name="events">只要這幾種事件（OPERATOR / STEP / RAISE…），null = 全部</param>
+    /// <param name="source">來源開頭（例如「操作:eng01」），null = 全部</param>
+    public IReadOnlyList<Row> Query(DateTime from, DateTime to, string? level = null, string? keyword = null, int limit = 5000,
+        IReadOnlyCollection<string>? events = null, string? source = null)
     {
         lock (_lock)
         {
@@ -81,6 +84,16 @@ public sealed class AlarmLog : IDisposable
                 where.Add("(source LIKE $k ESCAPE '\\' OR message LIKE $k ESCAPE '\\')");
                 cmd.Parameters.AddWithValue("$k", $"%{RunLog.Like(keyword.Trim())}%");
             }
+            if (events is { Count: > 0 })
+            {
+                var names = events.Select((e, i) => { cmd.Parameters.AddWithValue($"$e{i}", e); return $"$e{i}"; });
+                where.Add($"event IN ({string.Join(",", names)})");
+            }
+            if (!string.IsNullOrWhiteSpace(source))
+            {
+                where.Add("source LIKE $s ESCAPE '\\'");
+                cmd.Parameters.AddWithValue("$s", $"{RunLog.Like(source.Trim())}%");
+            }
             cmd.CommandText = $"SELECT time, source, level, message, code, event FROM alarm WHERE {string.Join(" AND ", where)} ORDER BY id DESC LIMIT $n";
             cmd.Parameters.AddWithValue("$n", limit);
             using var r = cmd.ExecuteReader();
@@ -92,9 +105,10 @@ public sealed class AlarmLog : IDisposable
     }
 
     /// <summary>事件記錄匯出 CSV（UTF-8 BOM，Excel 直接開），時間由舊到新。</summary>
-    public int ExportCsv(string path, DateTime from, DateTime to, string? level = null, string? keyword = null)
+    public int ExportCsv(string path, DateTime from, DateTime to, string? level = null, string? keyword = null,
+        IReadOnlyCollection<string>? events = null, string? source = null)
     {
-        var rows = Query(from, to, level, keyword, int.MaxValue).Reverse().ToList();
+        var rows = Query(from, to, level, keyword, int.MaxValue, events, source).Reverse().ToList();
         Csv.Write(path, new[] { "time", "event", "level", "source", "message", "code" },
             rows.Select(x => new[] { x.Time.ToString("yyyy-MM-dd HH:mm:ss.fff"), x.Event, x.Level, x.Source, x.Message, x.Code }));
         return rows.Count;

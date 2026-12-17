@@ -46,7 +46,14 @@
     "loadlockZEnabled": true,
     "_loadlockZEnabled": "SLK Z 軸啟用；之後取消 Z 軸（改用 PM Wafer lift）時設 false",
     "loadlockStaleMs": 500,
-    "armSafePosSteps": 5894
+    "armSafePosSteps": 5894,
+    "forelineOffMaxS": 60,
+    "_forelineOffMaxS": "Turbo 沒有前級可承受的秒數（5~600，主控板 HR IL_FORELINE_OFF_MAX_S）：LL 粗抽暫關前級閥超過就停 LL 粗抽；製程中前級壓力高隔離 Turbo 超過就停 Turbo",
+    "forelineWarnTorr": 2.0,
+    "forelineMaxTorr": 5.0,
+    "forelineDebounceMs": 2000,
+    "gvOpenMaxTorr": 1.0,
+    "_foreline": "防 Turbo 回壓（2026-12-17）。前級壓力計假設裝在前級閥後的共用管路。GV 關（製程 Dry pump 抽）時前級 > forelineWarnTorr 持續 forelineDebounceMs → 關 Turbo 前級閥隔離 Turbo、製程繼續；GV 開時前級 > forelineMaxTorr → 關 GV、停 Turbo。開 GV 時 PM 壓力要 ≤ gvOpenMaxTorr。0 = 不檢查。2.0 / 5.0 Torr 是暫定值，請依 TURBOVAC 450i 手冊的最大前級壓力修改"
   },
   "gauges": {
     "_models": "型號選單（Ald.Core.GaugeModel，公式見 docs/gauges.md）：None、Linear（電容式 0–10 V，需 fullScaleTorr）、ApgxH、Wrg200X（標準 2–10 V）、Wrg200G、Wrg200Q",
@@ -232,26 +239,62 @@
     "_gauge": "用哪一顆量壓升。Barocel 1000 Torr 滿刻度解析度不夠、APGX 互鎖暫存器只到 1 mTorr，所以預設用 WRG（Ion gauge，精度約 ±30 %，適合看趨勢）。之後若加低量程電容式真空計，改成 chamberManometer 並改它的 fullScaleTorr。",
     "chamberVolumeL": 20,
     "_chamberVolumeL": "PM 腔體 + 管路體積（L），換算漏氣量 Q = 壓升速率 × V。實機請依圖面填。",
-    "startBelowTorr": 5e-5,
+    "startBelowTorr": 5e-05,
     "crossoverTorr": 0.5,
     "pumpTimeoutS": 1800,
     "pumpS": 60,
     "settleS": 30,
     "measureS": 300,
     "limitMtorrPerMin": 1.0,
-    "abortAboveTorr": 1e-2
+    "abortAboveTorr": 0.01
   },
   "process": {
     "_comment": "製程硬體（2026-11-12）。aldValveNames = V1~V7 接的管路名稱（配方頁顯示用，待管路確認後填）。RF / O3 硬體確認前 rfReady / o3Ready 維持 false：含 RF / O3 的配方可以編輯，但不能執行",
-    "aldValveNames": [ "", "", "", "", "", "", "" ],
+    "aldValveNames": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "aldValveCount": 6,
     "rf1MaxW": 600,
     "rf2MaxW": 300,
     "rfReady": false,
-    "o3Ready": false
+    "o3Ready": false,
+    "_defaultMode": "製程模式 Peald / O3（2026-12-15）：第一次開機用這個值，之後以人機切換存的 modePath 檔為準（切換限工程師、OFFLINE）。設 null = 第一次開機要人先選",
+    "defaultMode": "Peald",
+    "modePath": "data/process-mode.json",
+    "_requireKitId": "跑配方前比對製程板 KIT_ID0/1（PM 製程模組編碼插頭：01 PEALD、10 O3）。編碼插頭接好前先設 false，只比對模式與配方",
+    "requireKitId": false
   },
   "hmi": {
     "_defaultAdminPasswordHash": "帳號資料庫是空的（第一次開機）時建立 admin 帳號用的出廠密碼，只存雜湊不存明碼。換密碼：AldChamber --hash-password 新密碼，把輸出貼到這裡。已建立的帳號請在「使用者」頁改。",
     "defaultAdminPasswordHash": "pbkdf2-sha256$100000$vRbIMHBnZj5hC9f3I7CnTQ==$ot7KNS5i82EhHIJwoGVaGuefWUEcvxGMlOJgoAtJ5do=",
-    "idleLogoutMinutes": 30
+    "idleLogoutMinutes": 30,
+    "machineSerial": "",
+    "_serviceKey": "原廠服務碼金鑰，設備商出貨時寫入；空白 = 不能用原廠服務登入。當天服務碼：AldChamber --service-code 金鑰 序號 [日期]。",
+    "serviceKey": ""
+  },
+  "canister": {
+    "_說明": "換鋼瓶程序（保養 → 鋼瓶）。清管：抽到 pumpTorr、保持 pumpHoldS 秒 ↔ 載氣經旁通充到 fillTorr；單口鋼瓶只抽。",
+    "path": "data/canisters.json",
+    "changePath": "data/canister-change.json",
+    "prePurgeCycles": 20,
+    "postPurgeCycles": 10,
+    "pumpTorr": 0.1,
+    "pumpHoldS": 30,
+    "fillTorr": 20,
+    "_carrierFlow": "清管 / 微正壓時載氣 MFC 設定值（sccm，依 MFC 規格）",
+    "carrierFlow": 200,
+    "_coolBelowDegC": "拆瓶前鋼瓶要降到這個溫度以下（°C）",
+    "coolBelowDegC": 40,
+    "leakMeasureS": 120,
+    "_leakLimitMtorrPerMin": "裝瓶後驗漏合格上限（mTorr/min）",
+    "leakLimitMtorrPerMin": 1.0,
+    "_stepTimeoutS": "每個自動步驟的逾時（s）",
+    "stepTimeoutS": 1800
   }
 }

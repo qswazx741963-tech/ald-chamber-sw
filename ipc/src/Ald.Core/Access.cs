@@ -1,7 +1,10 @@
 namespace Ald.Core;
 
-/// <summary>使用者等級。未登入 = 檢視（只能看、按安全停止 / 中止）。</summary>
-public enum UserRole { Viewer = 0, Operator = 1, Engineer = 2, Admin = 3 }
+/// <summary>
+/// 使用者等級（2026-12-15 定案 5 級）。未登入 = 檢視（只能看、按安全停止 / 中止）。
+/// 原廠服務 = 設備商專用：不建帳號，用「機台序號 + 日期」算出的當天服務碼登入（ServiceCode）；客戶的管理員也不能改互鎖類參數。
+/// </summary>
+public enum UserRole { Viewer = 0, Operator = 1, Engineer = 2, Admin = 3, Service = 4 }
 
 /// <summary>人機上需要權限的動作。</summary>
 public enum Permission
@@ -30,6 +33,20 @@ public enum Permission
     GoOnline,
     /// <summary>切回 OFFLINE（工程 / 保養）。</summary>
     GoOffline,
+    /// <summary>切換製程模式（PEALD / O3），只能在 OFFLINE。</summary>
+    SwitchProcessMode,
+    /// <summary>一鍵升溫 / 一鍵降溫（套用已存好的溫度組合），只能在 OFFLINE。</summary>
+    HeaterProfile,
+    /// <summary>新增 / 修改溫度組合。</summary>
+    EditHeaterProfile,
+    /// <summary>Chamber 設為維修 / 結束維修，只能在 OFFLINE。</summary>
+    ChamberMaintenance,
+    /// <summary>一鍵復原（製程中斷後回到安全狀態、取片或續跑非 ALD 步驟）。</summary>
+    Recovery,
+    /// <summary>ALD 步驟中斷後從中斷的 cycle 續跑（2026-12-15 使用者選：限工程師）。</summary>
+    ResumeAld,
+    /// <summary>原廠服務：互鎖參數、通訊與槽位、壓力計、韌體更新。</summary>
+    ServiceConfig,
 }
 
 /// <summary>權限表：等級 ≥ 需求等級即可。改權限分配只改這裡。</summary>
@@ -38,9 +55,12 @@ public static class Access
     public static UserRole Required(Permission p) => p switch
     {
         Permission.Stop => UserRole.Viewer,
-        Permission.Reset or Permission.RunRecipe or Permission.Loadlock or Permission.Transfer or Permission.GoOnline or Permission.GoOffline => UserRole.Operator,
-        Permission.ManualControl or Permission.EditRecipe or Permission.EditWaferMap or Permission.Maintenance => UserRole.Engineer,
+        Permission.Reset or Permission.RunRecipe or Permission.Loadlock or Permission.Transfer or Permission.GoOnline or Permission.GoOffline
+            or Permission.HeaterProfile or Permission.Recovery => UserRole.Operator,
+        Permission.ManualControl or Permission.EditRecipe or Permission.EditWaferMap or Permission.Maintenance or Permission.SwitchProcessMode
+            or Permission.EditHeaterProfile or Permission.ChamberMaintenance or Permission.ResumeAld => UserRole.Engineer,
         Permission.ManageUsers => UserRole.Admin,
+        Permission.ServiceConfig => UserRole.Service,
         _ => UserRole.Admin,
     };
 
@@ -51,6 +71,7 @@ public static class Access
         UserRole.Operator => "操作員",
         UserRole.Engineer => "工程師",
         UserRole.Admin => "管理員",
+        UserRole.Service => "原廠服務",
         _ => "檢視",
     };
 }

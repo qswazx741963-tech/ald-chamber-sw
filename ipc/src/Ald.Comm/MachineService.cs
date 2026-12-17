@@ -11,9 +11,9 @@ namespace Ald.Comm;
 ///   - 命令：真空閥、加熱、MFC、ALD、馬達、Loadlock、Reset / 進安全狀態
 /// 所有命令都是「請求」，主控板與執行板還會再過互鎖。
 /// </summary>
-public sealed class MachineService : IMachine, IDisposable
+public sealed class MachineService : IMachine, IHeaterReadback, IDisposable
 {
-    private readonly MachineConfig _cfg;
+    private volatile MachineConfig _cfg;
     private readonly MainBoardLink _link;
     private readonly object _cmdLock = new();
     private volatile MachineSnapshot _snap = new() { SafeState = true };
@@ -21,8 +21,46 @@ public sealed class MachineService : IMachine, IDisposable
     private ushort _procDo, _heaterEnable, _motDo;
 
     public MachineConfig Config => _cfg;
+
+    /// <summary>人機改 MFC 規格（2026-11-25）：換掉 config 的 MFC 段，之後的換算（設定值、讀值、ALD 切換）都用新滿刻度。</summary>
+    public void UpdateMfcSpecs(IReadOnlyList<MfcChannelConfig> channels)
+    {
+        var e = MfcSpecs.Validate(channels).ToList();
+        if (e.Count > 0) throw new ArgumentException(string.Join("；", e));
+        _cfg = _cfg with { Mfc = _cfg.Mfc with { Channels = channels.ToList() } };
+    }
+    /// <summary>
+    /// Config 頁套用新設定（2026-12-17）：換掉整份 config，互鎖預檢參數跟著換，連線中就馬上把互鎖 / 壓力計 / 加熱上限寫進主控板。
+    /// 主控板位址、槽位、記錄資料庫路徑這類要重新啟動人機才生效（呼叫端提示）。
+    /// </summary>
+    public void ApplyConfig(MachineConfig cfg)
+    {
+        var e = cfg.Validate().ToList();
+        if (e.Count > 0) throw new ArgumentException(string.Join("；", e));
+        _cfg = cfg with { MainBoard = _cfg.MainBoard, Slots = _cfg.Slots, Mfc = _cfg.Mfc };
+        Interlocks.Settings = cfg.ToInterlockSettings() with { ProcessMode = ProcessMode.State.Mode };
+        Loadlock.ArmSafePosSteps = cfg.Interlock.ArmSafePosSteps;
+        if (_link.Connected) WriteConfig(_link);
+    }
+
+    /// <summary>IO 監看用：某一槽最新的 Input Register（複本，離線回 null）。</summary>
+    public ushort[]? RawInput(int slot)
+    {
+        var img = _link.Slots.FirstOrDefault(x => x.Slot == slot);
+        return img is { Online: true } ? img.Input.ToArray() : null;
+    }
+
+    /// <summary>IO 監看用：讀 Holding Register（命令值）。離線回 null。</summary>
+    public ushort[]? RawHolding(ushort absAddr, ushort count)
+    {
+        if (!_link.Connected) return null;
+        try { return _link.ReadHolding(absAddr, count); } catch (Exception) { return null; }
+    }
+
     public LoadlockService Loadlock { get; }
     public AlarmManager Alarms { get; }
+    /// <summary>目前製程模式（PEALD / O3），存在 config process.modePath。</summary>
+    public ProcessModeStore ProcessMode { get; }
     public MachineSnapshot Snapshot => _snap;
     public VacuumOutputs VacuumCommand { get { lock (_cmdLock) return _vac; } }
 
@@ -35,7 +73,9 @@ public sealed class MachineService : IMachine, IDisposable
     {
         _cfg = cfg;
         AlarmManager.ExpectedMapVersion = RegisterMap.MapVersion;
-        Interlocks.Settings = cfg.ToInterlockSettings();
+        ProcessMode = ProcessModeStore.Load(cfg.Process.ModePath, cfg.Process.DefaultMode);
+        Interlocks.Settings = cfg.ToInterlockSettings() with { ProcessMode = ProcessMode.State.Mode };
+        ProcessMode.Changed += st => Interlocks.Settings = Interlocks.Settings with { ProcessMode = st.Mode };
         var slots = cfg.Slots.Select(s => new SlotImage
         {
             Slot = s.Slot,
@@ -58,6 +98,9 @@ public sealed class MachineService : IMachine, IDisposable
         MotionBoard.Slot => MotionBoard.Input.Size,
         _ => throw new ArgumentOutOfRangeException(nameof(slot)),
     };
+
+    public IReadOnlyList<string> ProcessModeProblems(ProcessRecipe recipe)
+        => ProcessModes.RunProblems(ProcessMode.State, recipe, _snap, _cfg.Process);
 
     public void Start() => _link.Start(TimeSpan.FromMilliseconds(_cfg.MainBoard.PollMs));
 
@@ -90,10 +133,16 @@ public sealed class MachineService : IMachine, IDisposable
             (ushort)(il.ArmSafePosSteps >> 16), (ushort)il.ArmSafePosSteps,
             (ushort)il.SvOpenMode,
             (ushort)Math.Round(il.SvBelowTorr * 1000),
-            (ushort)Math.Round(il.LoadlockJumpTorr * 1000));
+            (ushort)Math.Round(il.LoadlockJumpTorr * 1000),
+            (ushort)Math.Clamp(il.ForelineOffMaxS, 5, 600));
         var pm = _cfg.Gauges.Find(_cfg.Gauges.PmInterlockGauge)!;
         WriteGauge(link, MainBoard.Holding.PmGaugeModel, pm);
         WriteGauge(link, MainBoard.Holding.LlGaugeModel, _cfg.Gauges.LoadlockGauge);
+        // 防 Turbo 回壓（2026-12-17）：前級壓力計 + 門檻
+        WriteGauge(link, MainBoard.Holding.FlGaugeModel, _cfg.Gauges.ForelineConvectron);
+        static ushort Mt(double torr) => (ushort)Math.Clamp(Math.Round(torr * 1000), 0, 60000);
+        link.Write(MainBoard.Holding.IlFlWarnMtorr, Mt(il.ForelineWarnTorr), Mt(il.ForelineMaxTorr),
+            (ushort)Math.Clamp(il.ForelineDebounceMs, 0, 10000), Mt(il.GvOpenMaxTorr));
         var lim = _cfg.Heaters.Channels.Select(h => Scaling.ToRaw(h.LimitDegC, HeaterBoard.Holding.HeaterLimitScale,
             HeaterBoard.Holding.HeaterLimitMin, HeaterBoard.Holding.HeaterLimitMax)).ToArray();
         link.Write(HeaterBoard.Holding.HeaterLimit, lim);
@@ -199,6 +248,10 @@ public sealed class MachineService : IMachine, IDisposable
         }
     }
 
+    private readonly double[] _mfcSp = new double[8];
+    /// <summary>IPC 最後下給各 MFC 的設定值（config 單位；總覽顯示用）。ALD 執行中製程板依子步驟切換的值不會反映在這裡。</summary>
+    public double[] MfcSetpoints { get { lock (_cmdLock) return (double[])_mfcSp.Clone(); } }
+
     public void SetMfc(int ch, double value, bool upstreamValve)
     {
         if (ch is < 0 or > 7) throw new ArgumentOutOfRangeException(nameof(ch));
@@ -208,8 +261,20 @@ public sealed class MachineService : IMachine, IDisposable
         lock (_cmdLock)
         {
             _link.Write((ushort)(ProcessBoard.Holding.MfcSp + ch), raw);
+            _mfcSp[ch] = value;
             int bit = 7 + ch;   // MFC_UP_V1 = bit 7
             var d = upstreamValve ? (ushort)(_procDo | 1 << bit) : (ushort)(_procDo & ~(1 << bit));
+            _link.Write(ProcessBoard.Holding.DoCmd, d);
+            _procDo = d;
+        }
+    }
+
+    public void SetAldPurge(bool open)
+    {
+        lock (_cmdLock)
+        {
+            const int bit = 15;   // ALD_PURGE_V
+            var d = open ? (ushort)(_procDo | 1 << bit) : (ushort)(_procDo & ~(1 << bit));
             _link.Write(ProcessBoard.Holding.DoCmd, d);
             _procDo = d;
         }

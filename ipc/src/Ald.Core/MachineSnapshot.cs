@@ -34,6 +34,8 @@ public sealed record MachineSnapshot
     public double ManometerTorr { get; init; } = double.NaN;
     public double IonGaugeTorr { get; init; } = double.NaN;
     public double ForelineTorr { get; init; } = double.NaN;
+    /// <summary>主控板防 Turbo 回壓狀態（0 正常、1 前級高 / Turbo 隔離、2 跳脫）。</summary>
+    public int ForelineState { get; init; }
     public VacuumOutputs VacuumOutputs { get; init; }          // 真空板 DO 實際輸出
     public VacuumOutputs VacuumBlocked { get; init; }          // 有命令但被板內互鎖擋下
     public bool TurboGateOpened { get; init; }
@@ -44,10 +46,15 @@ public sealed record MachineSnapshot
     // 槽 1 製程板
     public bool Rf1PowerCableOk { get; init; }
     public bool Rf1MatchCableOk { get; init; }
+    /// <summary>PM 上裝的製程模組（DI KIT_ID0/1，見 ProcessModes.KitFromBits）。</summary>
+    public ProcessKit Kit { get; init; }
     public bool AldRunning { get; init; }
     public bool RfOn { get; init; }
+    /// <summary>RfOn 是讀 RF 電源實際回報來的（鎧泰協議接上前為 false = RfOn 不可信）。</summary>
+    public bool RfStatusKnown { get; init; }
     public ushort AldValves { get; init; }                     // ALD_V1~7 實際輸出（bit0 = V1）
     public ushort MfcUpstreamValves { get; init; }             // MFC_UP_V1~8（bit0 = V1）
+    public bool AldPurgeOpen { get; init; }                    // ALD_PURGE_V（MFC 匯流 → ALD 閥組）
     public double[] MfcPct { get; init; } = Filled(8, double.NaN);    // % 滿刻度
     public double[] MfcValue { get; init; } = Filled(8, double.NaN);  // 換成 config 單位（sccm / psi）
     public int AldCycle { get; init; }

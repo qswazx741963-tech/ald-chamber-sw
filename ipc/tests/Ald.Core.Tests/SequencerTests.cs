@@ -4,7 +4,7 @@ using Xunit;
 namespace Ald.Core.Tests;
 
 /// <summary>假機台：命令下去，下一次讀狀態就到位（溫度一步到設定值）。用來測流程引擎的步驟與失敗處理。</summary>
-internal sealed class FakeMachine : IMachine
+internal sealed class FakeMachine : IMachine, IHeaterReadback
 {
     private MachineSnapshot _s = new()
     {
@@ -32,6 +32,9 @@ internal sealed class FakeMachine : IMachine
     // 漏率測試用：PM 隔離（GV / 粗抽 / vent 都關）時壓力每秒上升多少 Torr
     public double LeakTorrPerS;
     private DateTime _lastRead = DateTime.Now;
+    /// <summary>製程模式檢查（null = 不檢查）。</summary>
+    public Func<ProcessRecipe, IReadOnlyList<string>>? ModeCheck;
+    public IReadOnlyList<string> ProcessModeProblems(ProcessRecipe r) => ModeCheck?.Invoke(r) ?? [];
 
     public MachineSnapshot Snapshot
     {
@@ -82,8 +85,11 @@ internal sealed class FakeMachine : IMachine
     public VacuumOutputs VacuumCommand { get; private set; }
     public void SetVacuum(VacuumOutputs o) { VacuumCommand = o; Log.Add($"VAC {o}"); }
     public void SetHeater(int ch, double sp, bool en, double ramp = 0) { HeaterSp[ch] = sp; HeaterOn[ch] = en; Log.Add($"HEAT {ch} {sp} {en}"); }
-    public void SetMfc(int ch, double v, bool up) => Mfc[ch] = up ? v : 0;
+    public double? HeaterSetpoint(int ch) => HeaterOn[ch] ? HeaterSp[ch] : null;
+    public void SetMfc(int ch, double v, bool up) { Mfc[ch] = up ? v : 0; Log.Add($"MFC {ch} {v} {up}"); }
     public void SetAldValves(ushort mask) => Log.Add($"ALDV {mask}");
+    public bool AldPurge;
+    public void SetAldPurge(bool open) { AldPurge = open; Log.Add($"PURGE {open}"); }
     public void DownloadAld(AldRecipe r) => Downloaded = r;
     public void StartAld() { AldRunning = true; AldTicks = 0; Log.Add("START"); }
     public void StopAld() { AldRunning = false; Log.Add("STOP"); }
@@ -114,11 +120,11 @@ public class SequencerTests
 {
     private static readonly TimeSpan Fast = TimeSpan.FromMilliseconds(1);
 
-    private static ProcessRecipe Recipe(bool vent = true)
+    private static LegacyRecipe Recipe(bool vent = true)
     {
         var sp = new double[16]; sp[6] = 150; sp[7] = 150;
         var mfc = new double[8]; mfc[1] = 20;
-        return new ProcessRecipe
+        return new LegacyRecipe
         {
             Name = "test", HeaterSpDegC = sp, HeatSettleS = 0.01, Mfc = mfc, GasStabilizeS = 0.01, VentAfter = vent,
             Ald = new AldRecipe { Cycles = 5, Steps = { new("A", 1, 20), new("P", 2, 50) } },
@@ -137,13 +143,16 @@ public class SequencerTests
         Assert.Equal(5, m.Downloaded!.Cycles);
         Assert.Contains("START", m.Log);
         Assert.All(m.Mfc, v => Assert.Equal(0, v));                       // 製程結束關氣
+        Assert.True(m.Log.IndexOf("PURGE True") < m.Log.IndexOf("START"));  // ALD 前開 ALD VALVE PURGE
+        Assert.False(m.AldPurge);                                           // 結束關掉
         Assert.False(m.VacuumCommand.HasFlag(VacuumOutputs.ChamberVent)); // 回填完關 vent
         Assert.False(m.VacuumCommand.HasFlag(VacuumOutputs.TurboGv));
-        int iPump = steps.FindIndex(x => x.StartsWith("抽真空")), iHeat = steps.IndexOf("確認溫度"),
-            iAld = steps.FindIndex(x => x.StartsWith("ALD")), iVent = steps.FindIndex(x => x.StartsWith("回填"));
+        int iPump = steps.FindIndex(x => x.Contains(" 抽真空")), iHeat = steps.FindIndex(x => x.EndsWith(" 確認溫度")),
+            iAld = steps.FindIndex(x => x.Contains("cycles")), iVent = steps.FindIndex(x => x.Contains(" 回填："));
+        Assert.True(iPump >= 0, string.Join(" | ", steps));
         Assert.True(iPump < iHeat && iHeat < iAld && iAld < iVent);
         Assert.DoesNotContain(m.Log, x => x.StartsWith("HEAT"));          // 配方不改加熱設定
-        Assert.DoesNotContain("等待溫度到位", steps);                       // 已經穩定就不等
+        Assert.DoesNotContain(steps, x => x.EndsWith("等待溫度到位"));                       // 已經穩定就不等
     }
 
     [Fact]
@@ -200,7 +209,7 @@ public class SequencerTests
         var steps = new List<string>();
         seq.Progress += p => steps.Add(p.Step);
         var task = seq.RunAsync(Recipe(vent: false) with { PumpDown = false, HeatSettleS = 0.05 });
-        while (!steps.Contains("等待溫度到位")) await Task.Delay(5);
+        while (!steps.Any(x => x.EndsWith("等待溫度到位"))) await Task.Delay(5);
         await Task.Delay(50);
         Assert.Equal(SequencerState.Running, seq.State);
         m.SetHeater(6, 150, true);                    // 人員在手動頁開加熱
@@ -216,5 +225,78 @@ public class SequencerTests
         var seq = new ProcessSequencer(m, Fast);
         Assert.Equal(SequencerState.Failed, await seq.RunAsync(Recipe(vent: false) with { PumpDown = false, HeatTimeoutS = 0.05 }));
         Assert.DoesNotContain(m.Log, x => x.StartsWith("HEAT"));
+    }
+
+    [Fact]
+    public async Task Stall_Retry_RunsStepAgain_ThenDone()
+    {
+        var m = new FakeMachine();
+        int asked = 0;
+        var seq = new ProcessSequencer(m, Fast)
+        {
+            OnStall = st =>
+            {
+                asked++;
+                Assert.Contains("溫度", st.Reason + st.StepName);
+                m.SetHeater(6, 150, true);            // 操作員排除原因（開加熱）後按重試
+                m.SetHeater(7, 150, true);
+                return Task.FromResult(StallChoice.Retry);
+            },
+        };
+        Assert.Equal(SequencerState.Done, await seq.RunAsync(Recipe(vent: false) with { PumpDown = false, HeatTimeoutS = 0.05, HeatSettleS = 0.01 }));
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
+    public async Task Stall_Abort_Fails_WithReason()
+    {
+        var m = new FakeMachine();
+        var seq = new ProcessSequencer(m, Fast) { OnStall = _ => Task.FromResult(StallChoice.Abort) };
+        var msgs = new List<string>();
+        seq.Progress += p => msgs.Add(p.Message);
+        Assert.Equal(SequencerState.Failed, await seq.RunAsync(Recipe(vent: false) with { PumpDown = false, HeatTimeoutS = 0.05 }));
+        Assert.Contains(msgs, x => x.Contains("操作員選擇中止"));
+    }
+
+    [Fact]
+    public async Task Stall_NotAsked_InSafeState()
+    {
+        var m = FakeMachine.Hot();
+        int asked = 0;
+        var seq = new ProcessSequencer(m, Fast) { OnStall = _ => { asked++; return Task.FromResult(StallChoice.Retry); } };
+        var sp = new double[16]; sp[0] = 100;
+        var task = seq.RunAsync(Recipe() with { PumpDown = false, HeaterSpDegC = sp, HeatSettleS = 5 });
+        await Task.Delay(50);
+        m.Inject(s => s with { SysState = SystemState.Safe, SafeState = true });
+        Assert.Equal(SequencerState.Failed, await task);
+        Assert.Equal(0, asked);
+    }
+
+    [Fact]
+    public async Task Mfc_ValveOpensBeforeSetpoint_SettlesBeforeAld_ClosesAfterZero()
+    {
+        var m = FakeMachine.Hot();
+        var r = new ProcessRecipe
+        {
+            Name = "ald3",
+            Steps =
+            {
+                ProcessStep.NewAld(new AldRecipe { Cycles = 1, Steps = { new("A", 1, 10) } }, name: "ALD") with
+                {
+                    Mfc = new double?[] { null, null, null, null, null, null, 100, null },
+                },
+                ProcessStep.NewVent(timeoutS: 30),
+            },
+        };
+        var seq = new ProcessSequencer(m, Fast);
+        var t0 = DateTime.Now;
+        var st = await seq.RunAsync(r);
+        Assert.True(st == SequencerState.Done, seq.Step);
+        var log = m.Log;
+        int open = log.IndexOf("MFC 6 0 True"), sp = log.IndexOf("MFC 6 100 True"), start = log.IndexOf("START");
+        Assert.True(open >= 0 && open < sp && sp < start, string.Join(" | ", log));
+        Assert.True(DateTime.Now - t0 >= TimeSpan.FromSeconds(ProcessRecipe.MfcSettleS));      // 進 cycle 前等流量穩定
+        int zero = log.FindIndex(start, x => x == "MFC 6 0 True"), close = log.FindIndex(start, x => x == "MFC 6 0 False");
+        Assert.True(zero > start && close > zero, string.Join(" | ", log));                    // 結束：先歸零再關隔離閥
     }
 }

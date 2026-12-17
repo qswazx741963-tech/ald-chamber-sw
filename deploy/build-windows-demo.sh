@@ -53,6 +53,7 @@ ALD Chamber 人機 試操作版（Windows）
 2. 右上角選單 → 登入（admin / 出廠密碼）。
 3. 按 Reset（剛開機會在安全狀態），出現黃條就按「恢復常駐加熱設定」。
 4. 主頁 Go Online → Sequence ▾ → 自動跑片 → 選 sim_quick_test.json → 執行。
+   Recipe 頁（右上選單）：左邊選範本 →「＋ 從範本建立」就能改 Step、設重複區段。
 5. 結束：關人機，再關黑色視窗。
 
 注意：

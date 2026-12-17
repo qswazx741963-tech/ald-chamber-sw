@@ -46,6 +46,10 @@ static bool     s_reset_pending;   /* 收到 RESET_ALARM：先放開自己拉的
 static uint32_t s_reset_ms;
 static ll_gateway_t s_llg;
 static uint16_t s_lift_out;   /* 上一次核准送出的 Wafer lift 氣缸命令 */
+static uint8_t  s_vac_denied;  /* 持續被擋的真空閥請求（bit0 GV、bit1 Chamber 粗抽）：只在剛被擋那一次記原因，
+                                  不然每 10 ms 覆寫 IL_DENY，蓋掉 Loadlock 命令被擋的原因 */
+static bool     s_fl_forcing;  /* 共用 Dry Pump：IPC 要前級閥開，但因 LL 粗抽被主控板暫關中 */
+static uint32_t s_fl_forced_ms;
 
 static const ald_slot_def_t *slot_def(uint8_t slot)
 {
@@ -127,6 +131,69 @@ static void ll_gauge_override(il_inputs_t *in, uint32_t now)
     in->ll_pres_suspect = false;
 }
 
+/* ---------------------------------------------------------------- 防 Turbo 回壓（2026-12-17 使用者定案：保製程、犧牲 Turbo）
+ * 前級壓力計假設裝在前級閥之後、跟 Chamber 粗抽共用的管路上（Turbo 隔離時仍量得到管路壓力）。
+ * Turbo 到速後：
+ *  - GV 關（製程用 Dry pump 抽）且前級 > IL_FL_WARN_MTORR 持續 IL_FL_DEBOUNCE_MS → HIGH：關 Turbo 前級閥隔離 Turbo，
+ *    Chamber 粗抽照開、製程繼續；前級降回警告值 80 % 以下自動恢復。隔離超過 IL_FORELINE_OFF_MAX_S → TRIP（停 Turbo）。
+ *  - GV 開（Turbo 在抽腔體）且前級 > IL_FL_MAX_MTORR 持續 IL_FL_DEBOUNCE_MS → TRIP：關 GV、停 Turbo。
+ *    GV 開時介於警告與上限之間 = HIGH 只警告（GV 開著時關前級閥反而更糟）。
+ *  - 壓力計故障 / 超出量程 / 離線 = 壓力很高。
+ * TRIP 鎖住到 IPC 把 TURBO_ON 命令清掉且前級回到警告值以下。 */
+static uint16_t s_fl_state;
+static uint32_t s_fl_warn_since, s_fl_max_since, s_fl_iso_since;
+static bool s_fl_warn_on, s_fl_max_on;
+
+static uint16_t fl_update(uint32_t now)
+{
+    const uint16_t *hr0 = hr_slot(0);
+    uint16_t *ir0 = ir_slot(0);
+    const uint16_t *vac = ir_slot(VAC_DEFAULT_SLOT);
+    gauge_status_t st;
+    uint16_t model = hr0[MAIN_HR_FL_GAUGE_MODEL];
+    int32_t p = read_gauge_mtorr(model, hr0[MAIN_HR_FL_GAUGE_AI_ADDR], reg_get_i32(&hr0[MAIN_HR_FL_GAUGE_FS_MTORR]), now, &st);
+    reg_put_i32(&ir0[MAIN_IR_FL_PRES_MTORR], p);
+    ir0[MAIN_IR_FL_GAUGE_STATUS] = (uint16_t)st;
+
+    int32_t warn = hr0[MAIN_HR_IL_FL_WARN_MTORR], max = hr0[MAIN_HR_IL_FL_MAX_MTORR];
+    uint32_t deb = hr0[MAIN_HR_IL_FL_DEBOUNCE_MS] <= MAIN_HR_IL_FL_DEBOUNCE_MS_MAX_RAW ? hr0[MAIN_HR_IL_FL_DEBOUNCE_MS] : 2000u;
+    uint16_t iso_s = hr0[MAIN_HR_IL_FORELINE_OFF_MAX_S];
+    if (iso_s < MAIN_HR_IL_FORELINE_OFF_MAX_S_MIN_RAW || iso_s > MAIN_HR_IL_FORELINE_OFF_MAX_S_MAX_RAW) iso_s = 60;
+    bool turbo_out = vac[VAC_IR_DO_FB] & (1u << VAC_IR_DO_FB_BIT_TURBO_ON);
+    bool turbo_req = hr_slot(VAC_DEFAULT_SLOT)[VAC_HR_DO_CMD] & (1u << VAC_HR_DO_CMD_BIT_TURBO_ON);
+    bool gv_closed = vac[VAC_IR_DI] & (1u << VAC_IR_DI_BIT_TURBO_GV_CLOSED);
+    bool bad = model != GAUGE_NONE && (st == GAUGE_FAULT || st == GAUGE_OVER_RANGE || st == GAUGE_OFFLINE || p == INT32_MAX);
+    bool at_speed = vac[VAC_IR_DI] & (1u << VAC_IR_DI_BIT_TURBO_AT_SPEED);
+    /* 只在 Turbo 到速後才判斷：起轉時前級本來就還在從大氣往下抽，由 Turbo 控制器自己保護 */
+    bool check = model != GAUGE_NONE && turbo_out && at_speed;
+
+    bool over_warn = check && warn > 0 && (bad || p > warn);
+    bool over_max  = check && max > 0 && (bad || p > max);
+    if (over_warn) { if (!s_fl_warn_on) { s_fl_warn_on = true; s_fl_warn_since = now; } } else s_fl_warn_on = false;
+    if (over_max)  { if (!s_fl_max_on)  { s_fl_max_on = true;  s_fl_max_since = now; } }  else s_fl_max_on = false;
+    bool warn_hit = s_fl_warn_on && now - s_fl_warn_since >= deb;
+    bool max_hit  = s_fl_max_on && now - s_fl_max_since >= deb;
+    bool low = warn <= 0 || (!bad && p != INT32_MAX && p <= warn - warn / 5);
+
+    switch (s_fl_state) {
+    case MAIN_IR_FL_STATE_TRIP:
+        if (!turbo_req && (warn <= 0 || (!bad && p != INT32_MAX && p <= warn))) s_fl_state = MAIN_IR_FL_STATE_NORMAL;
+        break;
+    case MAIN_IR_FL_STATE_HIGH:
+        if (!gv_closed && max_hit) { s_fl_state = MAIN_IR_FL_STATE_TRIP; break; }
+        if (gv_closed && now - s_fl_iso_since >= (uint32_t)iso_s * 1000u) { s_fl_state = MAIN_IR_FL_STATE_TRIP; break; }
+        if (!turbo_out || low) s_fl_state = MAIN_IR_FL_STATE_NORMAL;   /* 隔離中降速也不放開，等壓力降回來 */
+        break;
+    default:
+        if (!gv_closed && max_hit) s_fl_state = MAIN_IR_FL_STATE_TRIP;
+        else if (warn_hit) { s_fl_state = MAIN_IR_FL_STATE_HIGH; s_fl_iso_since = now; }
+        break;
+    }
+    if (s_fl_state != MAIN_IR_FL_STATE_HIGH || !gv_closed) s_fl_iso_since = now;   /* 隔離計時只算 GV 關著的期間 */
+    ir0[MAIN_IR_FL_STATE] = s_fl_state;
+    return s_fl_state;
+}
+
 static void build_inputs(il_inputs_t *in, uint32_t now)
 {
     memset(in, 0, sizeof *in);
@@ -149,6 +216,8 @@ static void build_inputs(il_inputs_t *in, uint32_t now)
     in->pm_rf_on = hr0[MAIN_HR_RF_ON] != 0;            /* TODO 改用 RF 電源實際回報 */
     in->pm_venting = vac[VAC_IR_DO_FB] & (1u << VAC_IR_DO_FB_BIT_CHAMBER_VENT);
     in->pm_turbo_gv_closed = vac[VAC_IR_DI] & (1u << VAC_IR_DI_BIT_TURBO_GV_CLOSED);
+    in->pm_chamber_rough_open = vac[VAC_IR_DO_FB] & (1u << VAC_IR_DO_FB_BIT_CHAMBER_ROUGH);
+    in->pm_foreline_open = vac[VAC_IR_DO_FB] & (1u << VAC_IR_DO_FB_BIT_TURBO_ROUGH);
 
     /* 交接（2026-11-11 使用者確認）：Heater module 在下位、Wafer lift 在 down → 手臂送片進來 →
      * Wafer lift up 接住 → 手臂退出 → Heater module up 到 Process 位置。
@@ -169,6 +238,8 @@ static void build_inputs(il_inputs_t *in, uint32_t now)
     in->sv_dp_max_mtorr = dp;
     in->ll_z_enabled = hr0[MAIN_HR_IL_LL_Z_ENABLE] != MAIN_HR_IL_LL_Z_ENABLE_DISABLED;
     in->arm_safe_pos = reg_get_i32(&hr0[MAIN_HR_IL_ARM_SAFE_POS]);
+    in->fl_state = fl_update(now);
+    in->gv_max_mtorr = hr0[MAIN_HR_IL_GV_MAX_MTORR] <= MAIN_HR_IL_GV_MAX_MTORR_MAX_RAW ? hr0[MAIN_HR_IL_GV_MAX_MTORR] : 1000;
 }
 
 static void record_deny(uint32_t deny, il_action_t act)
@@ -177,6 +248,24 @@ static void record_deny(uint32_t deny, il_action_t act)
     ir_slot(0)[MAIN_IR_IL_DENY] = (uint16_t)deny;
     ir_slot(0)[MAIN_IR_IL_DENY2] = (uint16_t)(deny >> 16);
     ir_slot(0)[MAIN_IR_IL_DENY_ACTION] = (uint16_t)act;
+}
+
+/* ---------------------------------------------------------------- 共用 Dry Pump
+ * IPC 要 Turbo 前級閥開（Turbo 需要前級），但 LL 粗抽中被暫關：關超過 HR IL_FORELINE_OFF_MAX_S
+ * → 停 LL 粗抽（保護 Turbo），IL_DENY2 FORELINE_TIMEOUT 告訴 IPC 原因 */
+static void foreline_watch(uint8_t react, uint32_t now)
+{
+    bool want = hr_slot(VAC_DEFAULT_SLOT)[VAC_HR_DO_CMD] & (1u << VAC_HR_DO_CMD_BIT_TURBO_ROUGH);
+    bool forced = want && (react & IL_REACT_FORELINE_OFF);
+    if (!forced) { s_fl_forcing = false; return; }
+    if (!s_fl_forcing) { s_fl_forcing = true; s_fl_forced_ms = now; return; }
+    uint16_t max_s = hr_slot(0)[MAIN_HR_IL_FORELINE_OFF_MAX_S];
+    if (max_s < MAIN_HR_IL_FORELINE_OFF_MAX_S_MIN_RAW || max_s > MAIN_HR_IL_FORELINE_OFF_MAX_S_MAX_RAW) max_s = 60;
+    if (now - s_fl_forced_ms >= (uint32_t)max_s * 1000u) {
+        ll_gateway_stop_rough(&s_llg, ir_slot(0), now);
+        record_deny(IL_DENY2(FORELINE_TIMEOUT), IL_ACT_LL_PUMP);
+        s_fl_forced_ms = now;   /* 重新計時，不會每圈一直送停止命令 */
+    }
 }
 
 /* ---------------------------------------------------------------- PM 命令過濾
@@ -212,8 +301,35 @@ static void filter_hr(uint8_t slot, const il_inputs_t *in, uint8_t react)
         uint16_t gv = 1u << VAC_HR_DO_CMD_BIT_TURBO_GV;
         if (s_hr_out[VAC_HR_DO_CMD] & gv) {
             uint32_t d = il_check(IL_ACT_PM_TURBO_GV_OPEN, in);
-            if (d) { record_deny(d, IL_ACT_PM_TURBO_GV_OPEN); s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~gv; }
-        }
+            if (d && !(s_vac_denied & 1u)) record_deny(d, IL_ACT_PM_TURBO_GV_OPEN);
+            if (d) s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~gv;
+            s_vac_denied = (uint8_t)((s_vac_denied & ~1u) | (d ? 1u : 0u));
+        } else s_vac_denied &= (uint8_t)~1u;
+        /* PM-07 / MON-05：共用 Dry Pump。LL 粗抽中 → Chamber 粗抽不准開、Turbo 前級閥暫關。
+         * 每包都從 IPC 的請求重算，所以 LL 抽完下一包就自動恢復 IPC 要的狀態 */
+        uint16_t crough = 1u << VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH;
+        if (s_hr_out[VAC_HR_DO_CMD] & crough) {
+            uint32_t d = il_check(IL_ACT_PM_CHAMBER_ROUGH, in);
+            if (d && !(s_vac_denied & 2u)) record_deny(d, IL_ACT_PM_CHAMBER_ROUGH);
+            if (d) s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~crough;
+            s_vac_denied = (uint8_t)((s_vac_denied & ~2u) | (d ? 2u : 0u));
+        } else s_vac_denied &= (uint8_t)~2u;
+        if (react & IL_REACT_FORELINE_OFF)
+            s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~((1u << VAC_HR_DO_CMD_BIT_TURBO_ROUGH) | crough);
+        /* MON-06：製程中前級壓力高 → 關 Turbo 前級閥隔離 Turbo（Chamber 粗抽照開，製程繼續） */
+        uint16_t tr = 1u << VAC_HR_DO_CMD_BIT_TURBO_ROUGH;
+        if ((react & IL_REACT_FL_ISOLATE) && (s_hr_out[VAC_HR_DO_CMD] & tr)) {
+            if (!(s_vac_denied & 8u)) record_deny(IL_DENY2(FORELINE_HIGH), IL_ACT_PM_TURBO_GV_OPEN);
+            s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~tr;
+            s_vac_denied |= 8u;
+        } else s_vac_denied &= (uint8_t)~8u;
+        /* MON-07：跳脫 → 停 Turbo（GV 已由上面的 il_check 擋掉） */
+        uint16_t ton = 1u << VAC_HR_DO_CMD_BIT_TURBO_ON;
+        if ((react & IL_REACT_FL_TRIP) && (s_hr_out[VAC_HR_DO_CMD] & ton)) {
+            if (!(s_vac_denied & 4u)) record_deny(IL_DENY2(FORELINE_TRIP), IL_ACT_PM_TURBO_GV_OPEN);
+            s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~ton;
+            s_vac_denied |= 4u;
+        } else s_vac_denied &= (uint8_t)~4u;
     } else if (slot == MOT_DEFAULT_SLOT) {
         /* PM-04 / MON-04：Heater module（軸 0） */
         uint16_t *hc = &s_hr_out[MOT_HR_AXIS_CMD + 0];
@@ -316,6 +432,8 @@ void main_app_init(const fieldbus_ops_t *bus)
     s_bus = bus;
     reg_image_init();
     ll_gateway_init(&s_llg);
+    s_vac_denied = 0;
+    s_fl_forcing = false;
     hal_do_write(DO_TRANSFER_PERMIT, false);   /* 開機先拉掉傳送許可 */
     uint16_t *ir0 = ir_slot(0);
     ir0[COM_IR_BOARD_TYPE] = MAIN_BOARD_TYPE;
@@ -339,6 +457,7 @@ void main_app_loop(void)
     build_inputs(&in, now);
     ll_gateway_step(&s_llg, ir0, hr_slot(0), &in, now);
     uint8_t react = il_monitor(&in);
+    foreline_watch(react, now);
 
     bool permit = !(react & IL_REACT_PERMIT_OFF);
     hal_do_write(DO_TRANSFER_PERMIT, permit);

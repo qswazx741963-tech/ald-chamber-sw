@@ -102,6 +102,8 @@ public sealed class AlarmManager
         {
             if (s.DryPumpAlarm) yield return new("DRYPUMP", AlarmLevel.Alarm, "真空", "Dry pump 警報");
             if (s.TurboAlarm) yield return new("TURBO", AlarmLevel.Alarm, "真空", "Turbo pump 警報");
+            if (s.ForelineState == 1) yield return new("FORELINE_HIGH", AlarmLevel.Warning, "真空", $"前級壓力過高{(double.IsFinite(s.ForelineTorr) ? $"（{s.ForelineTorr:G3} Torr）" : "")}：已隔離 Turbo，製程抽氣照常；隔離太久會自動停 Turbo");
+            if (s.ForelineState == 2) yield return new("FORELINE_TRIP", AlarmLevel.Alarm, "真空", "防 Turbo 回壓跳脫：已關 GV、停 Turbo（檢查 Dry pump、前級管路、製程氣量）");
             if (s.VacuumBlocked != VacuumOutputs.None)
                 yield return new("VAC_BLOCKED", AlarmLevel.Warning, "真空", $"真空板互鎖擋下：{s.VacuumBlocked}");
             if (!s.ChamberLidClosed) yield return new("PM_LID", AlarmLevel.Warning, "真空", "Chamber lid 未關");
@@ -153,10 +155,20 @@ public sealed class AlarmManager
         {
             if (s.LastDenyBits != 0)
                 changes.Add(new(new("IL_DENY", AlarmLevel.Info, "互鎖",
-                    $"主控板擋下命令（動作 {s.LastDenyAction}）：{_denyText(s.LastDenyBits)}"), true, now));
+                    $"主控板擋下：{IlActionName(s.LastDenyAction)}，原因：{_denyText(s.LastDenyBits)}"), true, now));
             _lastDeny = s.LastDenyBits;
             _lastDenyAction = s.LastDenyAction;
         }
         return changes;
     }
+
+    /// <summary>主控板 IR IL_DENY_ACTION（firmware interlock.h il_action_t）→ 中文。</summary>
+    public static string IlActionName(ushort act) => act switch
+    {
+        1 => "開 Slit valve", 2 => "關 Slit valve", 3 => "手臂伸進 PM", 4 => "手臂 LL 側移動", 5 => "Z 軸升降",
+        6 => "Loadlock 抽氣 / 粗抽", 7 => "Loadlock 洩壓", 8 => "傳片序列",
+        20 => "ALD 製程 / 前驅物閥", 21 => "RF ON", 22 => "Chamber vent", 23 => "Heater module 升降",
+        24 => "Wafer lift 升降", 25 => "開 Turbo gate valve", 26 => "Chamber 粗抽",
+        _ => $"動作 {act}",
+    };
 }

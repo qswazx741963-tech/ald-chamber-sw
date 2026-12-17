@@ -1,7 +1,8 @@
 namespace Ald.Core;
 
 /// <summary>批次裡的一片：晶圓編號 + 要跑的配方。</summary>
-public sealed record BatchItem(string WaferId, ProcessRecipe Recipe);
+/// <param name="File">配方檔名（批次中斷點用來重新載入）</param>
+public sealed record BatchItem(string WaferId, ProcessRecipe Recipe, string File = "");
 
 public enum BatchItemState { Waiting, Running, Done, Failed, Aborted }
 
@@ -11,7 +12,7 @@ public sealed record BatchItemResult(BatchItem Item, BatchItemState State, DateT
 /// 多片批次（單 Loadlock、手臂一次一片）：
 ///   每一片：Loadlock 洩壓 → 等人員取出上一片 / 放入這一片並按確認（藍燈）→ 自動跑片（LL 抽氣 → 送片 → 製程 → 取片）。
 ///   最後一片做完：Loadlock 洩壓 → 等人員取出 →（勾選時）PM 回填。
-/// 各片配方的 VentAfter 一律不做（PM 保持真空給下一片），回填只在批次最後。
+/// 各片配方結尾的回填步驟一律不做（PM 保持真空給下一片），回填只在批次最後。
 /// 任一片失敗或中止就整批停下，後面的片標成未跑，不會自動往下做。
 /// </summary>
 public sealed class BatchJob
@@ -34,6 +35,11 @@ public sealed class BatchJob
     /// <summary>第幾片（0 起算），-1 = 還沒開始。</summary>
     public int Current { get; private set; } = -1;
     public event Action<SequencerProgress>? Progress;
+    /// <summary>製程段流程停住時問操作員（見 ProcessSequencer.OnStall）。</summary>
+    public Func<StepStall, Task<StallChoice>>? OnStall { get; init; }
+    /// <summary>做完這片就暫停（2026-12-15 規格書 3.3）：目前這片跑完、晶圓回到 Loadlock 後停下等人按「確認」才接下一片。</summary>
+    public bool PauseAfterCurrent { get; set; }
+    public bool Paused { get; private set; }
     /// <summary>某一片狀態改變（開始跑、完成、失敗、中止），給跑片履歷記錄用。</summary>
     public event Action<int, BatchItemResult>? ItemChanged;
 
@@ -108,14 +114,14 @@ public sealed class BatchJob
 
                 // 自動跑片
                 Set(i, BatchItemState.Running, DateTime.Now, null, "");
-                _auto = new AutoRunJob(_m, _map, _xferCfg, _zEnabled, _poll);
+                _auto = new AutoRunJob(_m, _map, _xferCfg, _zEnabled, _poll) { OnStall = OnStall };
                 string last = "";
                 _auto.Progress += p =>
                 {
                     if (p.State == SequencerState.Running) Report(SequencerState.Running, $"{tag}：{p.Step}", p.Message, quiet: true);
                     else if (p.State == SequencerState.Failed) last = $"{p.Step} {p.Message}".Trim();
                 };
-                var st = await _auto.RunAsync(it.Recipe with { VentAfter = false }, token);
+                var st = await _auto.RunAsync(it.Recipe.Slice(0, it.Recipe.Steps.Count - it.Recipe.TrailingVentSteps), token);
                 _auto = null;
                 token.ThrowIfCancellationRequested();
                 if (st == SequencerState.Aborted) throw new OperationCanceledException();
@@ -127,6 +133,13 @@ public sealed class BatchJob
                 Set(i, BatchItemState.Done, null, DateTime.Now, "");
                 Report(SequencerState.Running, $"{tag} 完成", "");
                 prev = it.WaferId;
+                if (PauseAfterCurrent && i < items.Count - 1)
+                {
+                    PauseAfterCurrent = false;
+                    Paused = true;
+                    try { await OperatorAsync($"{tag} 暫停", $"批次已暫停（做完這片）：{it.WaferId} 在 Loadlock。要接著跑下一片（{items[i + 1].WaferId}）請按「確認」；不跑了按「中止」。", token); }
+                    finally { Paused = false; }
+                }
             }
 
             Current = items.Count;
@@ -138,7 +151,7 @@ public sealed class BatchJob
             {
                 SetStep("收尾：PM 回填");
                 var seq = new ProcessSequencer(_m, _poll ?? TimeSpan.FromMilliseconds(200));
-                if (await seq.RunAsync(new ProcessRecipe { Name = "批次結束 PM 回填", PumpDown = false, VentAfter = true }, token) != SequencerState.Done)
+                if (await seq.RunAsync(ProcessRecipe.VentOnly("批次結束 PM 回填"), token) != SequencerState.Done)
                     throw new BatchException($"PM 回填沒有完成：{seq.Step}");
             }
             Report(SequencerState.Done, "完成", $"{items.Count} 片全部完成");
@@ -225,4 +238,30 @@ public sealed class BatchJob
     }
 
     private sealed class BatchException(string message) : Exception(message);
+}
+
+/// <summary>
+/// 批次中斷點（data/batch.json，2026-12-17）：批次開始寫、每片狀態變化更新、整批完成刪除。
+/// 中止 / 失敗 / 斷電後留著，批次頁可以「載入剩下的片」重新排（重新開始一個批次，不會自動跑）。
+/// </summary>
+public sealed record BatchCheckpointItem(string WaferId, string File, string RecipeName, BatchItemState State);
+
+public sealed record BatchCheckpoint
+{
+    public int SchemaVersion { get; init; } = DataFormat.BatchCheckpoint;
+    public string BatchId { get; init; } = "";
+    public string LotId { get; init; } = "";
+    public DateTime StartUtc { get; init; } = DateTime.UtcNow;
+    public List<BatchCheckpointItem> Items { get; init; } = new();
+    public bool VentAtEnd { get; init; }
+
+    public IEnumerable<BatchCheckpointItem> Remaining => Items.Where(x => x.State != BatchItemState.Done);
+
+    public static BatchCheckpoint? Load(string path)
+    {
+        try { return JsonFile.Read<BatchCheckpoint>(path, DataFormat.BatchCheckpoint, "批次中斷點"); }
+        catch (FormatException) { return null; }
+    }
+
+    public void Save(string path) => JsonFile.Write(path, this);
 }

@@ -39,6 +39,15 @@ public sealed class AldRecipe
         if (O3SetPct is < 0 or > 100) yield return "O3 設定需在 0–100 %";
     }
 
+    /// <summary>MFC 提醒（不擋執行）：一個 cycle 內來回切兩種以上流量、切換的那一步少於 3 s。</summary>
+    public IEnumerable<string> MfcWarnings()
+    {
+        if (MfcPresets().Count < 2 || Cycles <= 1) yield break;
+        foreach (var (s, i) in Steps.Select((s, i) => (s, i)))
+            if (s.HasMfcChange && s.DurationMs < ProcessRecipe.MfcSettleS * 1000)
+                yield return $"第 {i + 1} 步切換 MFC 流量只有 {s.DurationMs} ms（MFC 反應約 1~3 s，建議 ≥ {ProcessRecipe.MfcSettleS:0} s 或改成區段前固定流量）";
+    }
+
     [JsonIgnore]
     public double CycleSeconds => Steps.Sum(s => s.DurationMs) / 1000.0;
     [JsonIgnore]

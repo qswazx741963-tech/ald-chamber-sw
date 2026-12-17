@@ -30,7 +30,8 @@ public partial class App : Application
             var args = desktop.Args ?? Array.Empty<string>();
             string Arg(string name, string def) { int i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : def; }
 
-            var cfg = MachineConfig.Load(Arg("--config", Path.Combine(AppContext.BaseDirectory, "config", "machine.json")));
+            var cfgPath = Arg("--config", Path.Combine(AppContext.BaseDirectory, "config", "machine.json"));
+            var cfg = MachineConfig.Load(cfgPath);
             if (int.TryParse(Arg("--port", ""), out var port)) cfg = cfg with { MainBoard = cfg.MainBoard with { Port = port } };
 
             _alarmLog = new AlarmLog(cfg.DataLog.Path);
@@ -39,6 +40,7 @@ public partial class App : Application
             _alarmLog.Purge(cfg.DataLog.KeepDays);
             _trend.Purge(cfg.DataLog.KeepDays);
 
+            cfg = cfg with { Mfc = cfg.Mfc with { Channels = MfcSpecs.Load(cfg.Mfc.SpecPath, cfg.Mfc.Channels) } };   // 人機改過的 MFC 規格
             _machine = new MachineService(cfg);
             _machine.AlarmChanged += c => _alarmLog.Add(c);
             _machine.Updated += s => _trend.Add(s);
@@ -52,7 +54,12 @@ public partial class App : Application
             _machine.Start();
 
             var recipes = Arg("--recipes", Path.Combine(AppContext.BaseDirectory, "recipes"));
-            desktop.MainWindow = new MainWindow(_machine, _alarmLog, _trend, _users, _maint, _runs, recipes);
+            var win = new MainWindow(_machine, _alarmLog, _trend, _users, _maint, _runs, recipes);
+            win.ConfigPath = cfgPath;
+            desktop.MainWindow = win;
+            if (Arg("--shot", "") is { Length: > 0 } shot)
+                win.ScheduleShot(shot, Arg("--tab", "") is { Length: > 0 } t ? t : null, Arg("--shot-role", "") is { Length: > 0 } r ? r : null,
+                    Arg("--shot-show", "") is { Length: > 0 } sh ? sh : null, double.TryParse(Arg("--shot-delay", "6"), out var d) ? d : 6);
             desktop.Exit += (_, _) =>
             {
                 _machine.Dispose();   // 心跳停止 → 主控板看門狗 → 全機安全狀態

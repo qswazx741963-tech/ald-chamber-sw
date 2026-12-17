@@ -9,6 +9,9 @@ public interface IMachine
 {
     MachineSnapshot Snapshot { get; }
 
+    /// <summary>跑配方前的製程模式檢查（模式設定、KIT_ID、配方 processType 三方一致），回傳不能跑的原因。預設不檢查（測試用的假機台）。</summary>
+    IReadOnlyList<string> ProcessModeProblems(ProcessRecipe recipe) => [];
+
     /// <summary>真空板 DO（整組覆寫）。</summary>
     void SetVacuum(VacuumOutputs outputs);
     VacuumOutputs VacuumCommand { get; }
@@ -21,6 +24,9 @@ public interface IMachine
 
     /// <summary>手動開 ALD 閥（bit0 = ALD_V1）；ALD 序列執行中由製程板自己控制。</summary>
     void SetAldValves(ushort mask);
+
+    /// <summary>ALD VALVE PURGE 閥（MFC 匯流管 → ALD 閥組，製程板 DO 15）。</summary>
+    void SetAldPurge(bool open);
 
     /// <summary>下載 ALD 步驟表到製程板（槽 1，時序由執行板 1 kHz 計時器執行）。</summary>
     void DownloadAld(AldRecipe recipe);

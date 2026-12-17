@@ -1,6 +1,7 @@
 using Ald.Core;
 using Ald.Data;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 
@@ -17,11 +18,33 @@ public partial class MainWindow
     private UserRole _role = UserRole.Viewer;
     private DateTime _lastInput = DateTime.Now;
     private bool _defaultPw;
+    private DateTime _loginAt;
+
+    private void OpenLogin(bool switching)
+    {
+        C<TextBlock>("TxtLoginTitle").Text = switching ? "切換使用者" : "登入";
+        C<TextBlock>("TxtLoginWho").Text = _user is null ? "目前：未登入（檢視）"
+            : $"目前：{_user}（{Access.Text(_role)}），{_loginAt:HH:mm} 登入；{Math.Max(0, (IdleLogout - (DateTime.Now - _lastInput)).TotalMinutes):0} 分鐘沒操作會自動登出";
+        C<TextBox>("TxtLoginName").Text = "";
+        C<TextBox>("TxtLoginPw").Text = "";
+        C<TextBlock>("TxtLoginErr").Text = _users is null ? "沒有帳號資料庫" : "";
+        C<Border>("PnlLogin").IsVisible = true;
+        C<TextBox>("TxtLoginName").Focus();
+    }
+
+    private void OpenPw()
+    {
+        foreach (var n in new[] { "TxtMyOld", "TxtMyNew", "TxtMyNew2" }) C<TextBox>(n).Text = "";
+        C<TextBlock>("TxtPwTitle").Text = $"變更密碼（{_user}）";
+        C<TextBlock>("TxtPwErr").Text = _role == UserRole.Service ? "原廠服務沒有帳號密碼可改" : "";
+        C<Border>("PnlPw").IsVisible = true;
+        C<TextBox>("TxtMyOld").Focus();
+    }
 
     private TimeSpan IdleLogout => TimeSpan.FromMinutes(_m?.Config.Hmi.IdleLogoutMinutes ?? 30);
     /// <summary>權限 = 登入等級夠 且 目前控制模式允許（ONLINE 鎖手動 / 編輯 / 保養）。</summary>
     private bool Can(Permission p) => Access.Can(_role, p) && ControlModes.Allowed(_mode, p);
-    /// <summary>選單的「登入 / 登出」。</summary>
+    /// <summary>登入 / 登出（舊選單項目用，現在由使用者鈕呼叫）。</summary>
     private Action LoginClicked = () => { };
     private string OpSource => $"操作:{_user ?? "未登入"}";
 
@@ -31,48 +54,72 @@ public partial class MainWindow
         AddHandler(KeyDownEvent, (_, _) => _lastInput = DateTime.Now, RoutingStrategies.Tunnel, handledEventsToo: true);
         _defaultPw = _users?.DefaultPasswordInUse ?? false;
 
+        // 頂部使用者鈕（2026-12-15：登入 / 換使用者不放選單）：未登入 → 登入視窗；已登入 → 切換使用者 / 變更密碼 / 登出
         var panel = C<Border>("PnlLogin");
-        LoginClicked = () =>
+        var userMenu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        void Item(string text, Action a) { var mi = new MenuItem { Header = text, FontSize = 15, MinWidth = 200 }; mi.Click += (_, _) => a(); userMenu.Items.Add(mi); }
+        Item("切換使用者…", () => OpenLogin(switching: true));
+        Item("變更密碼…", OpenPw);
+        userMenu.Items.Add(new Separator());
+        Item("登出（回到檢視）", () => Logout("登出"));
+        C<Button>("BtnUser").Click += (_, _) =>
         {
-            if (_user is not null) { Logout("登出"); return; }
-            C<TextBox>("TxtLoginName").Text = "";
-            C<TextBox>("TxtLoginPw").Text = "";
-            C<TextBlock>("TxtLoginErr").Text = _users is null ? "沒有帳號資料庫" : "";
-            panel.IsVisible = true;
-            C<TextBox>("TxtLoginName").Focus();
+            if (_user is null) OpenLogin(switching: false);
+            else userMenu.ShowAt(C<Button>("BtnUser"));
         };
+        LoginClicked = () => { if (_user is null) OpenLogin(false); else Logout("登出"); };
         C<Button>("BtnLoginCancel").Click += (_, _) => panel.IsVisible = false;
         C<Button>("BtnLoginOk").Click += (_, _) =>
         {
             if (_users is null) return;
             string name = (C<TextBox>("TxtLoginName").Text ?? "").Trim();
-            var role = _users.Login(name, C<TextBox>("TxtLoginPw").Text ?? "");
+            var hmi = _m?.Config.Hmi;
+            Func<string, bool>? service = hmi is { ServiceKey.Length: > 0 }
+                ? code => ServiceCode.Verify(hmi.ServiceKey, hmi.MachineSerial, DateOnly.FromDateTime(DateTime.Now), code) : null;
+            var role = _users.Login(name, C<TextBox>("TxtLoginPw").Text ?? "", service);
             if (role is null)
             {
-                C<TextBlock>("TxtLoginErr").Text = "帳號或密碼錯誤";
-                _alarmLog?.Add("登入", "Warning", $"登入失敗：{name}", evt: "OPERATOR");
+                var lockLeft = _users.LockRemaining(name);
+                int fails = _users.Failures(name);
+                C<TextBlock>("TxtLoginErr").Text = lockLeft is { } l
+                    ? $"這個帳號連錯 {UserStore.MaxFailures} 次，已鎖住，{Math.Ceiling(l.TotalMinutes):0} 分鐘後再試"
+                    : string.Equals(name, UserStore.ServiceAccount, StringComparison.OrdinalIgnoreCase) && service is null
+                        ? "這台機台沒有設定原廠服務碼金鑰，不能用原廠登入"
+                        : $"帳號或密碼錯誤{(fails > 0 ? $"（再錯 {UserStore.MaxFailures - fails} 次會鎖住 15 分鐘）" : "")}";
+                C<TextBox>("TxtLoginPw").Text = "";
+                _alarmLog?.Add("登入", "Warning", $"登入失敗：{name}{(lockLeft is not null ? "（帳號已鎖住）" : "")}", evt: "OPERATOR");
                 return;
             }
-            _user = _users.List().FirstOrDefault(u => string.Equals(u.Name, name, StringComparison.OrdinalIgnoreCase))?.Name ?? name;
+            var prev = _user;
+            _user = role == UserRole.Service ? "原廠服務"
+                : _users.List().FirstOrDefault(u => string.Equals(u.Name, name, StringComparison.OrdinalIgnoreCase))?.Name ?? name;
             _role = role.Value;
             _lastInput = DateTime.Now;
+            _loginAt = DateTime.Now;
             panel.IsVisible = false;
-            _status = $"{_user}（{Access.Text(_role)}）已登入" + (_defaultPw ? "。admin 還是出廠預設密碼，請到「使用者」頁變更" : "");
-            _alarmLog?.Add("登入", "Info", $"{_user}（{Access.Text(_role)}）登入", evt: "OPERATOR");
+            _status = $"{_user}（{Access.Text(_role)}）已登入" + (_defaultPw ? "。admin 還是出廠預設密碼，請按使用者鈕 → 變更密碼" : "");
+            _alarmLog?.Add("登入", "Info", prev is null ? $"{_user}（{Access.Text(_role)}）登入" : $"切換使用者 {prev} → {_user}（{Access.Text(_role)}）", evt: "OPERATOR");
             RefreshUsers();
         };
 
-        // 變更自己的密碼
-        C<Button>("BtnMyPw").Click += (_, _) => UserOp("變更密碼", () =>
+        // 變更自己的密碼（使用者鈕 → 變更密碼）
+        C<Button>("BtnPwCancel").Click += (_, _) => C<Border>("PnlPw").IsVisible = false;
+        C<Button>("BtnMyPw").Click += (_, _) =>
         {
-            if (_user is null || _users is null) throw new InvalidOperationException("請先登入");
-            if (_users.Login(_user, C<TextBox>("TxtMyOld").Text ?? "") is null) throw new ArgumentException("目前密碼不對");
-            var a = C<TextBox>("TxtMyNew").Text ?? "";
-            if (a != (C<TextBox>("TxtMyNew2").Text ?? "")) throw new ArgumentException("兩次輸入的新密碼不一樣");
-            _users.SetPassword(_user, a);
-            foreach (var n in new[] { "TxtMyOld", "TxtMyNew", "TxtMyNew2" }) C<TextBox>(n).Text = "";
-            return $"{_user} 變更密碼";
-        });
+            try
+            {
+                if (_user is null || _users is null || _role == UserRole.Service) throw new InvalidOperationException("原廠服務沒有帳號密碼可改");
+                if (_users.Login(_user, C<TextBox>("TxtMyOld").Text ?? "") is null) throw new ArgumentException("目前密碼不對");
+                var a = C<TextBox>("TxtMyNew").Text ?? "";
+                if (a != (C<TextBox>("TxtMyNew2").Text ?? "")) throw new ArgumentException("兩次輸入的新密碼不一樣");
+                _users.SetPassword(_user, a);
+                C<Border>("PnlPw").IsVisible = false;
+                _defaultPw = _users.DefaultPasswordInUse;
+                _status = $"{_user} 變更密碼完成";
+                _alarmLog?.Add(OpSource, "Info", $"{_user} 變更密碼", evt: "OPERATOR");
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { C<TextBlock>("TxtPwErr").Text = e.Message; }
+        };
 
         // 使用者管理（管理員）
         var roles = new[] { UserRole.Operator, UserRole.Engineer, UserRole.Admin };
@@ -103,8 +150,9 @@ public partial class MainWindow
         RefreshUsers();
     }
 
-    private void UserOp(string what, Func<string> act)
+    private async void UserOp(string what, Func<string> act)
     {
+        if (!await Confirm(what, $"帳號：{(C<TextBox>("TxtUName").Text ?? "").Trim()}\n按「確定」執行（會寫進 Event Log）。")) return;
         try
         {
             var msg = act();
@@ -138,12 +186,11 @@ public partial class MainWindow
     {
         if (_user is not null && DateTime.Now - _lastInput > IdleLogout) Logout($"{IdleLogout.TotalMinutes:0} 分鐘沒有操作，自動登出");
 
-        C<TextBlock>("TxtUser").Text = _user is null ? "未登入（檢視）" : $"{_user}（{Access.Text(_role)}）";
+        C<TextBlock>("TxtUser").Text = _user is null ? "🔑 登入" : $"👤 {_user}（{Access.Text(_role)}）▾";
         C<Button>("BtnReset").IsEnabled = Can(Permission.Reset);
         foreach (var b in new[] { "BtnLlPump", "BtnLlVent", "BtnSvOpen", "BtnSvClose" }) C<Button>(b).IsEnabled = Can(Permission.Loadlock) && !XferRunning && _auto?.State != SequencerState.Running && !BatchRunning;
         C<StackPanel>("PnlUsers").IsEnabled = Can(Permission.ManageUsers);
-        C<Button>("BtnMyPw").IsEnabled = _user is not null;
         C<TextBlock>("TxtMe").Text = _user is null ? "請先登入" : $"目前登入：{_user}（{Access.Text(_role)}）"
-            + (_defaultPw ? "\n⚠ admin 還是出廠預設密碼，請盡快變更" : "");
+            + (_defaultPw ? "\n⚠ admin 還是出廠預設密碼，請盡快變更（使用者鈕 → 變更密碼）" : "");
     }
 }

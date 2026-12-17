@@ -1,43 +1,230 @@
 {
-  "schemaVersion": 2,
-  "_comment": "模擬器用：兩段疊層（A ×10 → B ×5），第 2 段 Purge 時 MFC2 切到 100 sccm、脈衝前切回 20。正式機請勿直接使用。",
+  "schemaVersion": 5,
+  "_comment": "模擬器用：兩段疊層（A ×10 → B ×5），第 2 段 Purge 時 MFC2 切到 100 sccm、脈衝前切回 20。正式機請勿直接使用。（2026-12-17 轉成第 5 版：ALD 改成一般步驟 + 重複區段）",
   "name": "模擬疊層測試",
   "description": "兩段 ALD + 每步切換 MFC 的示範",
-  "pumpDown": true,
-  "crossoverTorr": 0.5,
-  "baseTorr": 0.005,
-  "pumpTimeoutS": 120,
-  "turboSpinUpTimeoutS": 60,
-  "heaterSpDegC": [ 0, 0, 0, 0, 0, 0, 120, 0, 0, 0, 0, 0, 0, 0, 0, 0 ],
-  "heatToleranceC": 5,
-  "heatSettleS": 2,
-  "heatTimeoutS": 120,
-  "mfc": [ 0, 20, 0, 0, 0, 0, 0, 0 ],
-  "gasStabilizeS": 1,
-  "segments": [
+  "revision": 0,
+  "modifiedBy": "",
+  "processType": "Peald",
+  "steps": [
     {
-      "name": "膜 A",
-      "cycles": 10,
-      "steps": [
-        { "label": "A pulse", "valveMask": 1, "durationMs": 20 },
-        { "label": "Purge",   "valveMask": 2, "durationMs": 100 },
-        { "label": "B pulse", "valveMask": 4, "durationMs": 20 },
-        { "label": "Purge",   "valveMask": 2, "durationMs": 100 }
+      "name": "抽真空",
+      "kind": "pumpDown",
+      "end": "pressure",
+      "pumping": "base",
+      "pressureRising": false,
+      "valves": 0,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 120,
+      "pump": {
+        "baseTorr": 0.005,
+        "crossoverTorr": 0.5,
+        "turboSpinUpTimeoutS": 60
+      }
+    },
+    {
+      "name": "確認溫度",
+      "kind": "heatCheck",
+      "end": "temperature",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 0,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 120,
+      "heat": {
+        "heaterSpDegC": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "toleranceC": 5,
+        "settleS": 2
+      }
+    },
+    {
+      "name": "通氣穩定",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 0,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 1,
+      "mfc": [
+        0,
+        20,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
       ]
     },
     {
-      "name": "膜 B",
-      "cycles": 5,
-      "steps": [
-        { "label": "C pulse", "valveMask": 8, "durationMs": 20 },
-        { "label": "Purge",   "valveMask": 2, "durationMs": 1000, "mfc": [ null, 100, null, null, null, null, null, null ] },
-        { "label": "B pulse", "valveMask": 4, "durationMs": 20,   "mfc": [ null, 20, null, null, null, null, null, null ] },
-        { "label": "Purge",   "valveMask": 2, "durationMs": 300 }
+      "name": "A pulse",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 1,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.02
+    },
+    {
+      "name": "Purge",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 2,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.1
+    },
+    {
+      "name": "B pulse",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 4,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.02
+    },
+    {
+      "name": "Purge",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 2,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.1
+    },
+    {
+      "name": "C pulse",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 8,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.02
+    },
+    {
+      "name": "Purge",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 2,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 1,
+      "mfc": [
+        null,
+        100,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
       ]
+    },
+    {
+      "name": "B pulse",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 4,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.02,
+      "mfc": [
+        null,
+        20,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "Purge",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 2,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.3
+    },
+    {
+      "name": "回填",
+      "kind": "vent",
+      "end": "pressure",
+      "pumping": "vent",
+      "pressureRising": false,
+      "valves": 0,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 120,
+      "vent": {
+        "targetTorr": 740,
+        "turboSpinDownTimeoutS": 120
+      }
     }
   ],
-  "ventAfter": true,
-  "ventTargetTorr": 740,
-  "ventTimeoutS": 120,
-  "turboSpinDownTimeoutS": 120
+  "loops": [
+    {
+      "from": 3,
+      "to": 6,
+      "count": 10,
+      "name": "膜 A"
+    },
+    {
+      "from": 7,
+      "to": 10,
+      "count": 5,
+      "name": "膜 B"
+    }
+  ]
 }

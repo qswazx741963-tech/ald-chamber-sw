@@ -5,7 +5,7 @@ namespace Ald.Core;
 /// <summary>
 /// JSON 檔案格式版本（50 年壽命審查 2026-12-15）。
 ///
-/// 規則（所有 JSON 資料檔：配方、machine.json、wafer.json、heaters.json）：
+/// 規則（所有 JSON 資料檔：配方、machine.json、wafer.json、heaters.json、process-mode.json）：
 /// 1. 檔案最上層有 "schemaVersion"（整數）。沒有這個欄位 = 第 1 版（加入版本制度之前的檔）。
 /// 2. 讀檔先看版本：比程式支援的新 → 拒讀（不猜、不覆蓋，避免舊程式把新檔存壞）；
 ///    比較舊 → 在記憶體裡升級到目前版本，存檔時寫目前版本。
@@ -17,11 +17,25 @@ public static class DataFormat
 {
     public const string Field = "schemaVersion";
 
-    /// <summary>配方：1 = 單一 "ald"（舊）/ 無版本欄位；2 = 多段 "segments" + 版本欄位。</summary>
-    public const int Recipe = 2;
+    /// <summary>配方：1 = 單一 "ald"（舊）/ 無版本欄位；2 = 多段 "segments" + 版本欄位；3 = 加 "processType"（PEALD / O3）；
+    /// 4 = 步驟清單 "steps"（抽真空 / 確認溫度 / 通氣 / ALD / 回填，2026-11-24 人機配方表改版）；
+    /// 5 = 通用步驟（end / pumping / valves / purge / rf / o3Pct 每步自由設定）+ 重複區段 "loops"，ALD 步驟展開成區段（2026-12-17）。</summary>
+    public const int Recipe = 5;
     public const int MachineConfig = 1;
     public const int WaferMap = 1;
     public const int HeaterPreset = 1;
+    /// <summary>data/process-mode.json（目前製程模式 PEALD / O3）。</summary>
+    public const int ProcessMode = 1;
+    /// <summary>data/checkpoint.json（製程中斷點，一鍵復原用）。</summary>
+    public const int Checkpoint = 1;
+    /// <summary>data/chamber.json（Chamber 維修狀態）。</summary>
+    public const int ChamberState = 1;
+    /// <summary>data/heater-profiles.json（一鍵升溫的溫度組合）。</summary>
+    public const int HeaterProfiles = 1;
+    /// <summary>鋼瓶設定與更換紀錄（data/canisters.json）、換鋼瓶進行中狀態（data/canister-change.json），2026-12-17。</summary>
+    public const int Canisters = 1;
+    /// <summary>批次中斷點（data/batch.json），2026-12-17。</summary>
+    public const int BatchCheckpoint = 1;
 
     private static readonly JsonDocumentOptions DocOpt = new()
     {

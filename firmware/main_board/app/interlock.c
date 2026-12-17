@@ -98,6 +98,7 @@ uint32_t il_check(il_action_t act, const il_inputs_t *in)
         if (!sv_closed(in))    d |= IL_DENY(SV_NOT_CLOSED);
         if (in->ll_lid_open)   d |= IL_DENY(LL_LID_OPEN);
         if (in->ll_vent_open)  d |= IL_DENY(LL_VALVE_CONFLICT);
+        if (in->pm_chamber_rough_open) d |= IL_DENY2(PM_ROUGHING);   /* 共用 Dry Pump：Chamber 正在粗抽 */
         break;
 
     case IL_ACT_LL_VENT:                                   /* LL-08 */
@@ -130,7 +131,15 @@ uint32_t il_check(il_action_t act, const il_inputs_t *in)
     case IL_ACT_PM_TURBO_GV_OPEN:                          /* PM-06：SV 沒確定關閉不准開 Turbo GV */
         if (!in->ll_fresh)             d |= IL_DENY(LL_UNKNOWN);
         else if (!sv_closed(in))       d |= IL_DENY(SV_NOT_CLOSED);
+        /* PM-11（2026-12-17 防 Turbo 回壓）：腔體壓力太高、前級壓力高（Turbo 隔離中）或已跳脫 → 不准開（已開著的下一包就關） */
+        if (in->fl_state == MAIN_IR_FL_STATE_TRIP)      d |= IL_DENY2(FORELINE_TRIP);
+        else if (in->fl_state == MAIN_IR_FL_STATE_HIGH) d |= IL_DENY2(FORELINE_HIGH);
+        if (in->gv_max_mtorr > 0 && in->pm_pres_mtorr > in->gv_max_mtorr) d |= IL_DENY2(PM_PRES_HIGH);
         break;
+
+    case IL_ACT_PM_CHAMBER_ROUGH:                          /* PM-07：共用 Dry Pump，LL 粗抽時 Chamber 不准粗抽 */
+        if (in->ll_roughing)           d |= IL_DENY2(LL_ROUGHING);
+        break;   /* 前級壓力高不擋 Chamber 粗抽：製程抽氣優先，犧牲的是 Turbo 那一邊（2026-12-17 使用者定案） */
 
     default:
         break;
@@ -152,6 +161,14 @@ uint8_t il_monitor(const il_inputs_t *in)
 
     /* MON-04：手臂不在外面（或 LL 狀態不明）時 Heater module 還在動 → 立刻停 */
     if (in->pm_heater_moving && !il_arm_clear_of_sv(in)) r |= IL_REACT_HEATER_STOP;
+
+    /* MON-05：共用 Dry Pump。LL 粗抽時 LL 的大氣會灌進共用前級管 → 暫關 Turbo 前級閥（Turbo 短時間沒前級可承受），
+     * Chamber 粗抽閥也關。超時停 LL 粗抽由 main_app 計時（HR IL_FORELINE_OFF_MAX_S） */
+    if (in->ll_roughing) r |= IL_REACT_FORELINE_OFF;
+
+    /* MON-06：製程中（GV 關）前級壓力高 → 隔離 Turbo；MON-07：跳脫 → 停 Turbo（GV 由 il_check 擋） */
+    if (in->fl_state == MAIN_IR_FL_STATE_HIGH && in->pm_turbo_gv_closed) r |= IL_REACT_FL_ISOLATE;
+    if (in->fl_state == MAIN_IR_FL_STATE_TRIP) r |= IL_REACT_FL_TRIP | IL_REACT_FL_ISOLATE;
 
     return r;
 }

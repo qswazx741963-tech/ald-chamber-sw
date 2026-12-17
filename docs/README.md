@@ -4,6 +4,7 @@
 | --- | --- |
 | `architecture.md` | 三階架構、各層分工、通訊、EtherCAT 設計、穩定度原則 |
 | `ipc-software.md` | IPC 底層：MachineService、警報、流程引擎、SQLite 記錄、整機模擬器（`ald-ecat --sim`） |
+| `hmi-screen-spec.md` | 人機畫面規格：每頁顯示內容、權限、ONLINE/OFFLINE 差別、對話框、資料介面對照、換框架檢查清單 |
 | `linux-ipc-setup.md` | IPC（ARK-1222）Linux + PREEMPT_RT + IgH EtherCAT 主站安裝 |
 | `backplane.md` | 背板訊號與 CAN FD 訊框格式 |
 | `interlocks.md` | 互鎖清單：硬體 / 主控板 / IPC 三層，含 Loadlock ↔ PM |

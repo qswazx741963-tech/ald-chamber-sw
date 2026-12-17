@@ -10,9 +10,9 @@
  */
 #define ALD_ECAT_VENDOR_ID     0x00000000u  /* TODO ETG 申請 */
 #define ALD_ECAT_PRODUCT_CODE  0x00A1D001u
-#define ALD_ECAT_REVISION      3u   /* = map_version */
-#define ALD_PDO_RX_WORDS       245u
-#define ALD_PDO_TX_WORDS       152u
+#define ALD_ECAT_REVISION      4u   /* = map_version */
+#define ALD_PDO_RX_WORDS       254u
+#define ALD_PDO_TX_WORDS       156u
 #define ALD_PDO_RX_INDEX       0x1600u
 #define ALD_PDO_TX_INDEX       0x1A00u
 #define ALD_PDO_RX_OBJ         0x7000u
@@ -26,35 +26,36 @@ typedef struct { uint8_t slot; uint16_t addr; uint16_t len; uint16_t pdo_off; } 
     { 0u, 20u, 3u, 4u }, /* main */ \
     { 0u, 30u, 3u, 7u }, /* main */ \
     { 0u, 100u, 4u, 10u }, /* main */ \
-    { 0u, 150u, 8u, 14u }, /* main */ \
-    { 0u, 160u, 4u, 22u }, /* main */ \
-    { 0u, 165u, 4u, 26u }, /* main */ \
-    { 1u, 0u, 3u, 30u }, /* process */ \
-    { 1u, 10u, 1u, 33u }, /* process */ \
-    { 1u, 20u, 8u, 34u }, /* process */ \
-    { 1u, 100u, 3u, 42u }, /* process */ \
-    { 1u, 110u, 16u, 45u }, /* process */ \
-    { 1u, 130u, 16u, 61u }, /* process */ \
-    { 1u, 150u, 4u, 77u }, /* process */ \
-    { 1u, 160u, 32u, 81u }, /* process */ \
-    { 2u, 0u, 3u, 113u }, /* heater */ \
-    { 2u, 10u, 1u, 116u }, /* heater */ \
-    { 2u, 20u, 16u, 117u }, /* heater */ \
-    { 2u, 40u, 16u, 133u }, /* heater */ \
-    { 2u, 60u, 16u, 149u }, /* heater */ \
-    { 2u, 80u, 16u, 165u }, /* heater */ \
-    { 2u, 100u, 16u, 181u }, /* heater */ \
-    { 2u, 120u, 16u, 197u }, /* heater */ \
-    { 2u, 140u, 16u, 213u }, /* heater */ \
-    { 3u, 0u, 3u, 229u }, /* vacuum */ \
-    { 3u, 10u, 1u, 232u }, /* vacuum */ \
-    { 4u, 0u, 3u, 233u }, /* motion */ \
-    { 4u, 10u, 1u, 236u }, /* motion */ \
-    { 4u, 20u, 4u, 237u }, /* motion */ \
-    { 4u, 30u, 2u, 241u }, /* motion */ \
-    { 4u, 40u, 2u, 243u }, /* motion */ \
+    { 0u, 150u, 9u, 14u }, /* main */ \
+    { 0u, 160u, 4u, 23u }, /* main */ \
+    { 0u, 165u, 4u, 27u }, /* main */ \
+    { 0u, 170u, 8u, 31u }, /* main */ \
+    { 1u, 0u, 3u, 39u }, /* process */ \
+    { 1u, 10u, 1u, 42u }, /* process */ \
+    { 1u, 20u, 8u, 43u }, /* process */ \
+    { 1u, 100u, 3u, 51u }, /* process */ \
+    { 1u, 110u, 16u, 54u }, /* process */ \
+    { 1u, 130u, 16u, 70u }, /* process */ \
+    { 1u, 150u, 4u, 86u }, /* process */ \
+    { 1u, 160u, 32u, 90u }, /* process */ \
+    { 2u, 0u, 3u, 122u }, /* heater */ \
+    { 2u, 10u, 1u, 125u }, /* heater */ \
+    { 2u, 20u, 16u, 126u }, /* heater */ \
+    { 2u, 40u, 16u, 142u }, /* heater */ \
+    { 2u, 60u, 16u, 158u }, /* heater */ \
+    { 2u, 80u, 16u, 174u }, /* heater */ \
+    { 2u, 100u, 16u, 190u }, /* heater */ \
+    { 2u, 120u, 16u, 206u }, /* heater */ \
+    { 2u, 140u, 16u, 222u }, /* heater */ \
+    { 3u, 0u, 3u, 238u }, /* vacuum */ \
+    { 3u, 10u, 1u, 241u }, /* vacuum */ \
+    { 4u, 0u, 3u, 242u }, /* motion */ \
+    { 4u, 10u, 1u, 245u }, /* motion */ \
+    { 4u, 20u, 4u, 246u }, /* motion */ \
+    { 4u, 30u, 2u, 250u }, /* motion */ \
+    { 4u, 40u, 2u, 252u }, /* motion */ \
 }
-#define ALD_PDO_RX_SEG_COUNT 32u
+#define ALD_PDO_RX_SEG_COUNT 33u
 
 #define ALD_PDO_TX_SEGS { \
     { 0u, 0u, 9u, 0u }, /* main */ \
@@ -64,28 +65,29 @@ typedef struct { uint8_t slot; uint16_t addr; uint16_t len; uint16_t pdo_off; } 
     { 0u, 100u, 18u, 25u }, /* main */ \
     { 0u, 120u, 3u, 43u }, /* main */ \
     { 0u, 124u, 3u, 46u }, /* main */ \
-    { 1u, 0u, 9u, 49u }, /* process */ \
-    { 1u, 10u, 1u, 58u }, /* process */ \
-    { 1u, 20u, 1u, 59u }, /* process */ \
-    { 1u, 30u, 9u, 60u }, /* process */ \
-    { 1u, 40u, 2u, 69u }, /* process */ \
-    { 1u, 50u, 1u, 71u }, /* process */ \
-    { 2u, 0u, 9u, 72u }, /* heater */ \
-    { 2u, 10u, 1u, 81u }, /* heater */ \
-    { 2u, 20u, 1u, 82u }, /* heater */ \
-    { 2u, 30u, 16u, 83u }, /* heater */ \
-    { 2u, 50u, 16u, 99u }, /* heater */ \
-    { 3u, 0u, 9u, 115u }, /* vacuum */ \
-    { 3u, 10u, 1u, 124u }, /* vacuum */ \
-    { 3u, 20u, 2u, 125u }, /* vacuum */ \
-    { 3u, 30u, 8u, 127u }, /* vacuum */ \
-    { 4u, 0u, 9u, 135u }, /* motion */ \
-    { 4u, 10u, 1u, 144u }, /* motion */ \
-    { 4u, 20u, 1u, 145u }, /* motion */ \
-    { 4u, 30u, 4u, 146u }, /* motion */ \
-    { 4u, 40u, 2u, 150u }, /* motion */ \
+    { 0u, 128u, 4u, 49u }, /* main */ \
+    { 1u, 0u, 9u, 53u }, /* process */ \
+    { 1u, 10u, 1u, 62u }, /* process */ \
+    { 1u, 20u, 1u, 63u }, /* process */ \
+    { 1u, 30u, 9u, 64u }, /* process */ \
+    { 1u, 40u, 2u, 73u }, /* process */ \
+    { 1u, 50u, 1u, 75u }, /* process */ \
+    { 2u, 0u, 9u, 76u }, /* heater */ \
+    { 2u, 10u, 1u, 85u }, /* heater */ \
+    { 2u, 20u, 1u, 86u }, /* heater */ \
+    { 2u, 30u, 16u, 87u }, /* heater */ \
+    { 2u, 50u, 16u, 103u }, /* heater */ \
+    { 3u, 0u, 9u, 119u }, /* vacuum */ \
+    { 3u, 10u, 1u, 128u }, /* vacuum */ \
+    { 3u, 20u, 2u, 129u }, /* vacuum */ \
+    { 3u, 30u, 8u, 131u }, /* vacuum */ \
+    { 4u, 0u, 9u, 139u }, /* motion */ \
+    { 4u, 10u, 1u, 148u }, /* motion */ \
+    { 4u, 20u, 1u, 149u }, /* motion */ \
+    { 4u, 30u, 4u, 150u }, /* motion */ \
+    { 4u, 40u, 2u, 154u }, /* motion */ \
 }
-#define ALD_PDO_TX_SEG_COUNT 27u
+#define ALD_PDO_TX_SEG_COUNT 28u
 
 /* HR 開機預設值 { 絕對位址, 原始值 }（registers.yaml 的 default）：主控板 reg_image_init 與 IPC 主站程式 bridge_init 都載入 */
 typedef struct { uint16_t addr; uint16_t value; } ald_hr_default_t;
@@ -97,10 +99,17 @@ typedef struct { uint16_t addr; uint16_t value; } ald_hr_default_t;
     { 154u, 5894u }, /* main.IL_ARM_SAFE_POS */ \
     { 156u, 1000u }, /* main.IL_SV_BELOW_MTORR */ \
     { 157u, 10000u }, /* main.IL_LL_JUMP_MTORR */ \
+    { 158u, 60u }, /* main.IL_FORELINE_OFF_MAX_S */ \
     { 160u, 2u }, /* main.PM_GAUGE_MODEL */ \
     { 161u, 633u }, /* main.PM_GAUGE_AI_ADDR */ \
     { 162u, 15u }, /* main.PM_GAUGE_FS_MTORR */ \
     { 163u, 16960u }, /* main.PM_GAUGE_FS_MTORR */ \
+    { 170u, 2u }, /* main.FL_GAUGE_MODEL */ \
+    { 171u, 634u }, /* main.FL_GAUGE_AI_ADDR */ \
+    { 174u, 2000u }, /* main.IL_FL_WARN_MTORR */ \
+    { 175u, 5000u }, /* main.IL_FL_MAX_MTORR */ \
+    { 176u, 2000u }, /* main.IL_FL_DEBOUNCE_MS */ \
+    { 177u, 1000u }, /* main.IL_GV_MAX_MTORR */ \
     { 202u, 1000u }, /* process.WATCHDOG_MS */ \
     { 402u, 1000u }, /* heater.WATCHDOG_MS */ \
     { 500u, 800u }, /* heater.PID_KP */ \
@@ -140,4 +149,4 @@ typedef struct { uint16_t addr; uint16_t value; } ald_hr_default_t;
     { 830u, 1000u }, /* motion.AXIS_SPEED */ \
     { 831u, 1000u }, /* motion.AXIS_SPEED */ \
 }
-#define ALD_HR_DEFAULT_COUNT 49u
+#define ALD_HR_DEFAULT_COUNT 56u
