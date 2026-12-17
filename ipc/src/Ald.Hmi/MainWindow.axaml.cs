@@ -72,10 +72,6 @@ public partial class MainWindow : Window
         // 安全停止：不跳確認（SEMI S2：緊急停止不能多一道步驟）
         C<Button>("BtnSafe").Click += (_, _) => _ = Do("安全停止", () => { AbortAll(); _m.EnterSafe(); return Task.CompletedTask; }, confirm: false);
         C<Button>("BtnAbort").Click += (_, _) => AskAbort();
-        C<Button>("BtnLlPump").Click += (_, _) => Ll(LoadlockCommand.Pump);
-        C<Button>("BtnLlVent").Click += (_, _) => Ll(LoadlockCommand.Vent);
-        C<Button>("BtnSvOpen").Click += (_, _) => Ll(LoadlockCommand.SvOpen);
-        C<Button>("BtnSvClose").Click += (_, _) => Ll(LoadlockCommand.SvClose);
     }
 
     private async Task Do(string what, Func<Task> act, bool confirm = true, string? detail = null, bool danger = false)

@@ -259,14 +259,6 @@
                         <DockPanel Grid.Column="1" Margin="10,0,0,0">
                             <TextBlock DockPanel.Dock="Top" Text="Loadlock / PM 狀態" FontSize="16" FontWeight="Bold" />
                             <TextBlock DockPanel.Dock="Top" x:Name="TxtXferStatus" FontFamily="monospace" FontSize="12" Margin="0,4,0,6" />
-                            <Expander DockPanel.Dock="Top" Header="單步按鈕（備用，點左邊圖示也可以）" HorizontalAlignment="Stretch" Margin="0,0,0,6">
-                                <WrapPanel x:Name="PnlLlButtons">
-                                    <Button x:Name="BtnLlPump" Content="LL 抽氣" Margin="0,0,6,6" />
-                                    <Button x:Name="BtnLlVent" Content="LL 洩壓" Margin="0,0,6,6" />
-                                    <Button x:Name="BtnSvOpen" Content="開 SV" Margin="0,0,6,6" />
-                                    <Button x:Name="BtnSvClose" Content="關 SV" Margin="0,0,6,6" />
-                                </WrapPanel>
-                            </Expander>
                             <TextBlock DockPanel.Dock="Top" Text="傳片步驟記錄" FontSize="16" FontWeight="Bold" />
                             <ListBox x:Name="LstXferLog" FontFamily="monospace" FontSize="12" />
                         </DockPanel>
