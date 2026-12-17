@@ -46,8 +46,22 @@ public static class WaferColors
 /// 自己畫（DrawingContext），依設計座標 984×676 等比縮放置中。
 /// 圖示可以點：滑鼠移上去出現藍框，點下去發 ItemClicked(代號)，由 MainWindow 跳出小視窗操作。代號見 <see cref="BuildHits"/>。
 /// </summary>
+/// <summary>管路圖放在哪一頁（2026-12-17 使用者要求）：主頁只看 + 傳片；LL 頁只能點 Loadlock 的圖示；PM 頁只能點 PM 的圖示，其他部分變淡。</summary>
+public enum OverviewScope { Main, Loadlock, Pm }
+
 public sealed class OverviewView : Control
 {
+    public OverviewScope Scope { get; set; }
+
+    private static readonly HashSet<string> LlIds = new() { "LL", "SV", "LlRough", "LlVent" };
+    /// <summary>這一頁可以點的圖示。</summary>
+    public bool InScope(string id) => Scope switch
+    {
+        OverviewScope.Loadlock => LlIds.Contains(id),
+        OverviewScope.Pm => !LlIds.Contains(id),
+        _ => true,
+    };
+
     private const double W = 984, H = 676;
     private OverviewModel? _m;
     private (string Id, Rect R)[] _hits = BuildHits(6);
@@ -114,7 +128,7 @@ public sealed class OverviewView : Control
     {
         if (_m is null) return null;
         var d = ToDesign(screen);
-        foreach (var (id, r) in _hits) if (r.Contains(d)) return id;
+        foreach (var (id, r) in _hits) if (r.Contains(d) && InScope(id)) return id;
         return null;
     }
 
@@ -151,6 +165,7 @@ public sealed class OverviewView : Control
     private static readonly Pen PipePen = new(Line, 3), FlowPen = new(On, 4), Outline = new(Line, 1.5), Thin = new(Line, 1.2),
         RoPen = new(Ink, 1.4), AlarmPen = new(Alarm, 3), MovingPen = new(Moving, 2.5), DashPen = new(Line, 1.2, dashStyle: new DashStyle(new double[] { 5, 4 }, 0)),
         WaferDash = new(Line, 1.5, dashStyle: new DashStyle(new double[] { 6, 4 }, 0));
+    private static readonly IBrush Fade = new SolidColorBrush(Color.Parse("#E4EAF1"), 0.6);
     private static readonly FontFamily Mono = new("Consolas, DejaVu Sans Mono, Menlo, monospace");
 
     public override void Render(DrawingContext ctx)
@@ -163,6 +178,18 @@ public sealed class OverviewView : Control
         using (ctx.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(origin.X, origin.Y)))
         {
             Draw(ctx, _m);
+            // 不屬於這一頁的部分蓋一層半透明底色（只看狀態、不能點）
+            if (Scope == OverviewScope.Loadlock)
+            {
+                ctx.FillRectangle(Fade, new Rect(0, 0, 322, 248));
+                ctx.FillRectangle(Fade, new Rect(322, 0, W - 322, 440));
+                ctx.FillRectangle(Fade, new Rect(384, 440, W - 384, H - 440));   // 留下 LL−PM 壓差框
+            }
+            else if (Scope == OverviewScope.Pm)
+            {
+                ctx.FillRectangle(Fade, new Rect(0, 248, 322, 192));
+                ctx.FillRectangle(Fade, new Rect(0, 440, 262, H - 440));
+            }
             if (_hover is not null)
                 foreach (var hit in _hits.Where(h => h.Id == _hover))   // PM 有腔體跟數值面板兩塊，一起框
                     ctx.DrawRectangle(null, HoverPen, hit.R.Inflate(2), 5, 5);

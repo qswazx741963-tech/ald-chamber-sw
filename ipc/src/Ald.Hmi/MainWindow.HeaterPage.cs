@@ -24,7 +24,8 @@ public partial class MainWindow
     }
     private readonly HeatRow[] _heatRows = new HeatRow[16];
     private bool _heatSpLoaded;
-    private const string HeatCols = "128,78,64,50,54,74,46,66,Auto,Auto";
+    // 2026-12-17 PM 頁改成左管路圖、右精簡加熱表：偏差、上限兩欄收起（偏差看實際值顏色，上限在新設定的提示）
+    private const string HeatCols = "108,58,60,44,0,56,0,60,Auto,Auto";
 
     private static readonly IBrush HeatOffBg = new SolidColorBrush(Color.Parse("#E3E8EE"));
     private static readonly IBrush HeatRampBg = new SolidColorBrush(Color.Parse("#F0A030"));
@@ -48,7 +49,7 @@ public partial class MainWindow
         head.ColumnDefinitions = new ColumnDefinitions(HeatCols);
         string[] titles = { "# 名稱", "狀態", "實際 °C", "設定", "偏差", "輸出 %", "上限", "新設定", "", "" };
         for (int c = 0; c < titles.Length; c++)
-            Put(head, new TextBlock { Text = titles[c], FontWeight = FontWeight.Bold, FontSize = 12, Margin = new(4, 4), TextAlignment = c is 0 or 1 ? TextAlignment.Left : TextAlignment.Right }, c);
+            Put(head, new TextBlock { Text = titles[c], FontWeight = FontWeight.Bold, FontSize = 12, Margin = new(4, 4), TextAlignment = c is 0 or 1 ? TextAlignment.Left : TextAlignment.Right, IsVisible = c is not (4 or 6) }, c);
 
         var rows = C<StackPanel>("PnlHeatRows");
         var names = HeaterNames;
@@ -100,6 +101,7 @@ public partial class MainWindow
                    (HeatStageJob.IsLine(_m.Config.Heaters.Channels[ch]) ? "\n注意：管路 / 閥組比鋼瓶冷時，前驅物可能凝結。" : ""));
             };
             Put(g, name, 0); Put(g, chip, 1); Put(g, pv, 2); Put(g, sp, 3); Put(g, dev, 4); Put(g, outCell, 5); Put(g, lim, 6);
+            dev.IsVisible = lim.IsVisible = false;
             Put(g, nu, 7); Put(g, apply, 8); Put(g, off, 9);
             rows.Children.Add(new Border { Child = g, BorderBrush = RowLine, BorderThickness = new(0, 0, 0, 1) });
             _heatRows[i] = row;
@@ -149,6 +151,7 @@ public partial class MainWindow
             r.Pv.Foreground = broken ? HeatErrBg : Brushes.Black;
             r.Sp.Text = sp is { } v ? $"{v:0}" : "-";
             r.Dev.Text = sp is { } v1 && !broken ? $"{t - v1:+0.0;-0.0;0.0}" : "";
+            ToolTip.SetTip(r.Pv, r.Dev.Text.Length > 0 ? $"偏差 {r.Dev.Text} °C" : null);
             r.Out.Text = sp is null ? "" : $"{duty:0}";
             r.OutBar.Width = sp is null ? 0 : Math.Clamp(duty, 0, 100) / 100 * 64;
             r.OutBar.Background = duty > 90 ? HeatErrBg : HeatRampBg;

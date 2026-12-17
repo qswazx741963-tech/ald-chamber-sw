@@ -1,5 +1,6 @@
 using Ald.Core;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace Ald.Hmi;
@@ -40,6 +41,108 @@ public partial class MainWindow
             var pm = WaferChoices[Math.Max(0, C<ComboBox>("CmbWaferPm").SelectedIndex)];
             Cmd($"晶圓位置設為 Loadlock {WaferMap.Text(ll)}、PM {WaferMap.Text(pm)}", () => _wafers.Set(ll, pm, $"{_user} 手動設定"));
         };
+    }
+
+    /// <summary>Loadlock 壓力到這個值以上才算在大氣（放片 / 取片登記用）。</summary>
+    private const double AtmTorr = 600;
+
+    /// <summary>
+    /// 放片 / 取片登記不能按的原因（2026-12-17）：人員手動把片放進 / 拿出 Loadlock 後告訴系統。
+    /// 只管 Loadlock；要 LL 在大氣、SV 關、手臂在原位（SV 外）。ONLINE 只在批次提示換片時用批次的「確認」。
+    /// </summary>
+    private List<string> WaferRegWhy(MachineSnapshot s, bool put)
+    {
+        var why = new List<string>();
+        if (_wafers is null) { why.Add("晶圓位置還沒載入"); return why; }
+        if (_mode == ControlMode.Online) { why.Add(BatchWaiting ? "批次等待換片：換好後按下方「確認（已換片）」" : "ONLINE（生產模式）：只在批次提示換片時登記"); return why; }
+        if (!Can(Permission.Transfer)) { why.Add("需要操作員以上權限，請先登入"); return why; }
+        if (Busy) why.Add("流程執行中");
+        if (!s.LoadlockFresh) why.Add("Loadlock 未連線");
+        else
+        {
+            if (s.LoadlockBusy || s.LoadlockPressureUnderRange || double.IsNaN(s.LoadlockPressureTorr) || s.LoadlockPressureTorr < AtmTorr)
+                why.Add("Loadlock 不在大氣（請先 LL 洩壓）");
+            if (s.SlitValve != LoadlockSv.Closed) why.Add("SV 沒有關");
+            if (!s.ArmClearOfSv) why.Add("手臂不在原位");
+        }
+        if (put && _wafers.Loadlock == true) why.Add("Loadlock 已經登記有片");
+        if (!put && _wafers.Loadlock == false) why.Add("Loadlock 已經是無片");
+        return why;
+    }
+
+    /// <summary>主頁傳片小窗：晶圓狀態、送片 / 取片、放片 / 取片登記（點主頁圖上的 LL / PM / SV，或傳片卡的「放片 / 取片登記…」）。</summary>
+    private void OpenWaferPopup(Control anchor)
+    {
+        if (_m is null || _wafers is null) return;
+        _ovFly?.Hide();
+        var m = _m;
+        var panel = new StackPanel { Spacing = 6, MinWidth = 280, MaxWidth = 360 };
+        var fly = new Flyout { Content = panel };
+        var state = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, FontFamily = new Avalonia.Media.FontFamily("Consolas, DejaVu Sans Mono, monospace") };
+        panel.Children.Add(new TextBlock { Text = "傳片 / 晶圓", FontWeight = FontWeight.Bold, FontSize = 15 });
+        panel.Children.Add(state);
+
+        // 送片 / 取片（同傳片卡）
+        var xfer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var load = new Button { Content = "送片 LL→PM", Background = new SolidColorBrush(Color.Parse("#2E7D32")), Foreground = Brushes.White };
+        var unload = new Button { Content = "取片 PM→LL", Background = new SolidColorBrush(Color.Parse("#2E7D32")), Foreground = Brushes.White };
+        load.Click += (_, _) => { fly.Hide(); RunTransfer(TransferDirection.LoadToPm); };
+        unload.Click += (_, _) => { fly.Hide(); RunTransfer(TransferDirection.UnloadToLoadlock); };
+        xfer.Children.Add(load); xfer.Children.Add(unload);
+        panel.Children.Add(xfer);
+        var xferWhy = new TextBlock { FontSize = 12, Foreground = HeatErrBg, TextWrapping = TextWrapping.Wrap };
+        panel.Children.Add(xferWhy);
+
+        // 放片 / 取片登記
+        panel.Children.Add(new Separator());
+        panel.Children.Add(new TextBlock { Text = "放片 / 取片登記（人員手動放進或拿出 Loadlock 後）", FontWeight = FontWeight.Bold });
+        var idBox = new TextBox { Watermark = "晶圓編號（可空白），例如 W01", Width = 200 };
+        var put = new Button { Content = "已放片", Background = new SolidColorBrush(Color.Parse("#1565C0")), Foreground = Brushes.White };
+        var take = new Button { Content = "已取出" };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        row.Children.Add(idBox); row.Children.Add(put); row.Children.Add(take);
+        panel.Children.Add(row);
+        var regWhy = new TextBlock { FontSize = 12, Foreground = HeatErrBg, TextWrapping = TextWrapping.Wrap };
+        panel.Children.Add(regWhy);
+        var batchOk = new Button { Content = "確認（已換片）", Background = new SolidColorBrush(Color.Parse("#1565C0")), Foreground = Brushes.White };
+        batchOk.Click += (_, _) =>
+        {
+            if (_batch is null || !_batch.WaitingOperator) return;
+            _alarmLog?.Add(OpSource, "Info", $"批次人員確認：{_batch.Prompt}", evt: "OPERATOR");
+            _batch.Confirm(); fly.Hide();
+        };
+        panel.Children.Add(batchOk);
+        put.Click += (_, _) =>
+        {
+            string id = (idBox.Text ?? "").Trim();
+            fly.Hide();
+            Cmd($"放片登記：Loadlock 有片{(id.Length > 0 ? " " + id : "")}", () => _wafers.Set(true, _wafers.Pm, $"{_user} 放片登記", id));
+        };
+        take.Click += (_, _) => { fly.Hide(); Cmd("取片登記：Loadlock 無片", () => _wafers.Set(false, _wafers.Pm, $"{_user} 取片登記")); };
+
+        var go = new Button { Content = "到 Loadlock 分頁操作 →" };
+        go.Click += (_, _) => { fly.Hide(); GoTab("Loadlock"); };
+        panel.Children.Add(go);
+
+        _ovRefresh = s =>
+        {
+            state.Text = $"Loadlock {WaferText(_wafers.Loadlock, _wafers.LoadlockId, LlStage)}  {LlP(s)}\n"
+                + $"PM       {WaferText(_wafers.Pm, _wafers.PmId, PmStage)}  {PmP(s)} Torr\n"
+                + $"SV {SvText[(int)s.SlitValve % 6]}  手臂 {(s.ArmClearOfSv ? "原位" : $"{s.ArmPosSteps} step")}";
+            load.IsEnabled = C<Button>("BtnXferLoad").IsEnabled;
+            unload.IsEnabled = C<Button>("BtnXferUnload").IsEnabled;
+            xferWhy.Text = C<TextBlock>("TxtXferWhy").Text;
+            var wp = WaferRegWhy(s, true); var wt = WaferRegWhy(s, false);
+            put.IsEnabled = wp.Count == 0; take.IsEnabled = wt.Count == 0;
+            idBox.IsEnabled = put.IsEnabled;
+            var w = wp.Count > 0 && wt.Count > 0 ? (_wafers.Loadlock == true ? wt : wp) : new List<string>();
+            regWhy.Text = w.Count > 0 ? "現在不能登記：" + string.Join("；", w) : "";
+            batchOk.IsVisible = BatchWaiting;
+        };
+        _ovRefresh(m.Snapshot);
+        fly.Closed += (_, _) => { if (_ovFly == fly) { _ovFly = null; _ovRefresh = null; } };
+        _ovFly = fly;
+        fly.ShowAt(anchor, anchor is OverviewView);
     }
 
     private async void RunTransfer(TransferDirection dir)
@@ -104,7 +207,9 @@ public partial class MainWindow
             $"手臂 {s.ArmPosSteps} step{(s.ArmMoving ? " 移動中" : "")}{(s.ArmClearOfSv ? "（在 SV 外）" : "")}   Z {s.ArmZ}\n" +
             $"Heater module {s.HeaterPosSteps} step {(s.HeaterDown ? "下位" : s.HeaterAtProcess ? "Process 位" : "")}\n" +
             $"Wafer lift {(s.WaferLiftUp ? "上" : s.WaferLiftDown ? "下" : "動作中")}";
-        C<StackPanel>("PnlWaferEdit").IsEnabled = Can(Permission.EditWaferMap) && !Busy;
+        bool fix = Can(Permission.EditWaferMap) && !Busy;
+        C<StackPanel>("PnlWaferEdit").IsEnabled = fix;
+        C<TextBlock>("TxtWaferFixWhy").Text = fix ? "" : !Can(Permission.EditWaferMap) ? "需要工程師以上權限，且在 OFFLINE" : "流程執行中不能修正";
 
         lock (_xferLog)
             if (_xferLog.Count != _xferLogShown)

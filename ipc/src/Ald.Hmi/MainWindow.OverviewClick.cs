@@ -17,8 +17,12 @@ public partial class MainWindow
 
     private void WireOverviewClick()
     {
-        var ov = C<OverviewView>("Ov");
-        ov.ItemClicked += id => OpenOvPopup(ov, id);
+        foreach (var n in new[] { "Ov", "OvLl", "OvPm" })
+        {
+            var ov = C<OverviewView>(n);
+            ov.ItemClicked += id => OpenOvPopup(ov, id);
+        }
+        C<Button>("BtnWaferReg").Click += (s, _) => OpenWaferPopup((Control)s!);
     }
 
     private bool LoadlockOpAllowed => Can(Permission.Loadlock) && !XferRunning && _auto?.State != SequencerState.Running && !BatchRunning;
@@ -27,9 +31,15 @@ public partial class MainWindow
         !Can(Permission.Loadlock) ? (_mode == ControlMode.Online ? "ONLINE 模式：Loadlock 手動操作已鎖住" : "Loadlock 操作需要先登入")
         : XferRunning || BatchRunning || _auto?.State == SequencerState.Running ? "傳片 / 流程執行中，Loadlock 操作已鎖住" : "";
 
+    /// <summary>
+    /// 2026-12-17：主頁的圖只留傳片。點 LL / PM / SV → 傳片與放片登記小窗；點其他（閥、泵、MFC…）→ 唯讀小窗 + 「到分頁操作」。
+    /// LL / PM 分頁的圖只會送出自己範圍的圖示（OverviewView.InScope），照原本方式操作。
+    /// </summary>
     private void OpenOvPopup(OverviewView ov, string id)
     {
         if (_m is null) return;
+        bool main = ov.Scope == OverviewScope.Main;
+        if (main && id is "LL" or "PM" or "SV") { OpenWaferPopup(ov); return; }
         _ovFly?.Hide();
         var m = _m;
         var cfg = m.Config;
@@ -156,7 +166,6 @@ public partial class MainWindow
             Op("Lift 下降", () => Cmd("Wafer lift 下降", () => m.SetWaferLift(false)));
             Op("Heater 到 Process", () => _ = Do($"Heater module 移動到 Process（{cfg.Transfer.HeaterProcessSteps} step）", () => m.HeaterMoveAsync(cfg.Transfer.HeaterProcessSteps, 1000)));
             Op("Heater 原點復歸", () => _ = Do("Heater module 原點復歸", () => m.HeaterHomeAsync(1000)));
-            Op("PM 分頁（加熱）→", () => GoTab("PM Chamber"), lockable: false);
         }
         else                                              // Loadlock：LL、SV、LL 粗抽 / 洩壓閥
         {
@@ -191,9 +200,18 @@ public partial class MainWindow
                     Op("LL 洩壓", () => Ll(LoadlockCommand.Vent));
                     Op("開 SV", () => Ll(LoadlockCommand.SvOpen));
                     Op("關 SV", () => Ll(LoadlockCommand.SvClose));
-                    Op("Loadlock 分頁 →", () => GoTab("Loadlock"), lockable: false);
                     break;
             }
+        }
+
+        if (main)
+        {
+            extra.Children.Clear(); btns.Children.Clear(); ops.Clear();
+            bool ll = llItem;
+            var go = new Button { Content = ll ? "到 Loadlock 分頁操作 →" : "到 PM Chamber 分頁操作 →", Margin = new(0, 0, 6, 6) };
+            go.Click += (_, _) => { fly.Hide(); GoTab(ll ? "Loadlock" : "PM Chamber"); };
+            btns.Children.Add(go);
+            extra.Children.Add(new TextBlock { Text = "主頁只看狀態，操作請到分頁（避免在主頁誤動）", FontSize = 12, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap });
         }
 
         _ovRefresh = s =>
@@ -201,7 +219,7 @@ public partial class MainWindow
             state.Text = stateFn(s);
             bool locked = llItem ? !LoadlockOpAllowed : ManualLocked(s);
             foreach (var c in ops) c.IsEnabled = !locked;
-            lockTxt.Text = llItem ? LoadlockLockText() : ManualLockText(s);
+            lockTxt.Text = main ? "" : llItem ? LoadlockLockText() : ManualLockText(s);
             lockTxt.IsVisible = lockTxt.Text.Length > 0;
         };
         _ovRefresh(m.Snapshot);
