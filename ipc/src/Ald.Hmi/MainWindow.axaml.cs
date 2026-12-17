@@ -58,6 +58,7 @@ public partial class MainWindow : Window
         WireConfig();
         WireInterlock();
         WireIo();
+        WireSystem();
         WireRecovery();
         WireHeatProfile();
         WireAlarmHelp();
@@ -245,6 +246,7 @@ public partial class MainWindow : Window
         RenderConfig();
         RenderInterlock(s);
         RenderIo();
+        RenderSystem();
         RenderRecovery();
         RenderHeatProfile();
     }

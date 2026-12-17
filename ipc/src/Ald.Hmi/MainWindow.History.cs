@@ -50,6 +50,18 @@ public partial class MainWindow
         C<Button>("BtnHistQuery").Click += (_, _) => QueryHistory();
         C<TextBox>("TxtHistKey").KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) QueryHistory(); };
         C<Button>("BtnHistCsv").Click += (_, _) => ExportHistory();
+        C<Button>("BtnHistTrend").Click += (_, _) =>
+        {
+            int i = C<ListBox>("LstHist").SelectedIndex;
+            if (i < 0 || i >= _histRows.Count) { _status = "請先在履歷選一片"; return; }
+            var x = _histRows[i];
+            var to = x.End ?? DateTime.Now;
+            _trendFixed = (x.Start.AddMinutes(-2), to.AddMinutes(2));
+            C<CheckBox>("ChkTrendLive").IsChecked = false;
+            GoTab("趨勢");
+            DrawTrend();
+            _status = $"趨勢：{x.WaferId} {x.Recipe}（{x.Start:MM-dd HH:mm} – {to:HH:mm}，前後各加 2 分鐘）；改時間範圍就回到即時";
+        };
         var lst = C<ListBox>("LstHist");
         lst.SelectionChanged += (_, _) => ShowHistDetail(lst.SelectedIndex);
     }

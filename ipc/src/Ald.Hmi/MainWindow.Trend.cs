@@ -51,8 +51,9 @@ public partial class MainWindow
         var cmb = C<ComboBox>("CmbTrendRange");
         cmb.ItemsSource = TrendRanges.Select(r => r.Text).ToList();
         cmb.SelectedIndex = 0;
-        cmb.SelectionChanged += (_, _) => DrawTrend();
+        cmb.SelectionChanged += (_, _) => { _trendFixed = null; DrawTrend(); };
         C<Button>("BtnTrendRefresh").Click += (_, _) => DrawTrend();
+        C<CheckBox>("ChkTrendLive").IsCheckedChanged += (_, _) => { if (C<CheckBox>("ChkTrendLive").IsChecked == true) _trendFixed = null; };
         C<Button>("BtnTrendCsv").Click += (_, _) => ExportTrend();
 
         foreach (var name in new[] { "PlotPressure", "PlotTemp" })
@@ -63,8 +64,12 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>從履歷跳過來時固定的時間範圍（改範圍下拉選單就取消）。</summary>
+    private (DateTime From, DateTime To)? _trendFixed;
+
     private (DateTime From, DateTime To) TrendWindow()
     {
+        if (_trendFixed is { } f) return f;
         var span = TrendRanges[Math.Max(0, C<ComboBox>("CmbTrendRange").SelectedIndex)].Span;
         var to = DateTime.Now;
         return (to - span, to);

@@ -88,3 +88,10 @@ public partial class MainWindow
                  "排除後按上方 🔕 確認；若機台在安全狀態，再按 Reset。";
     }
 }
+
+public partial class MainWindow
+{
+    /// <summary>Event Log 明細用：警報目錄有這個代碼就回處置說明。</summary>
+    private string AlarmHelpText(string code, string source) =>
+        _alarmCatalog.TryGetValue(code, out var h) ? h.Action.Replace("\n", " ") : "";
+}
