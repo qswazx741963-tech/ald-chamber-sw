@@ -4,7 +4,7 @@ using Xunit;
 namespace Ald.Core.Tests;
 
 /// <summary>假機台：命令下去，下一次讀狀態就到位（溫度一步到設定值）。用來測流程引擎的步驟與失敗處理。</summary>
-internal sealed class FakeMachine : IMachine
+internal sealed class FakeMachine : IMachine, IHeaterReadback
 {
     private MachineSnapshot _s = new()
     {
@@ -85,6 +85,7 @@ internal sealed class FakeMachine : IMachine
     public VacuumOutputs VacuumCommand { get; private set; }
     public void SetVacuum(VacuumOutputs o) { VacuumCommand = o; Log.Add($"VAC {o}"); }
     public void SetHeater(int ch, double sp, bool en, double ramp = 0) { HeaterSp[ch] = sp; HeaterOn[ch] = en; Log.Add($"HEAT {ch} {sp} {en}"); }
+    public double? HeaterSetpoint(int ch) => HeaterOn[ch] ? HeaterSp[ch] : null;
     public void SetMfc(int ch, double v, bool up) => Mfc[ch] = up ? v : 0;
     public void SetAldValves(ushort mask) => Log.Add($"ALDV {mask}");
     public bool AldPurge;

@@ -24,6 +24,7 @@ public sealed record MachineConfig
     public TowerConfig Tower { get; init; } = new();
     public ProcessHwConfig Process { get; init; } = new();
     public RecoveryConfig Recovery { get; init; } = new();
+    public CanisterConfig Canister { get; init; } = new();
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -80,6 +81,10 @@ public sealed record MachineConfig
         if (Process.AldValveNames.Count != 7) yield return "process.aldValveNames 需 7 個（V1~V7）";
         if (Process.AldValveCount is < 1 or > 7) yield return "process.aldValveCount 需在 1~7";
         if (Process.Rf1MaxW < 0 || Process.Rf2MaxW < 0) yield return "process.rf1MaxW / rf2MaxW 不能是負數";
+        if (Canister.PrePurgeCycles is < 1 or > 200 || Canister.PostPurgeCycles is < 1 or > 200) yield return "canister.prePurgeCycles / postPurgeCycles 需在 1–200";
+        if (!(Canister.PumpTorr > 0) || !(Canister.FillTorr > Canister.PumpTorr) || Canister.FillTorr > 700) yield return "canister 壓力設定錯誤（需 700 ≥ fillTorr > pumpTorr > 0）";
+        if (Canister.CoolBelowDegC is < 15 or > 200) yield return "canister.coolBelowDegC 需在 15–200";
+        if (Canister.LeakMeasureS is < 10 or > 3600) yield return "canister.leakMeasureS 需在 10–3600";
         if (Gauges.Find(Gauges.PmInterlockGauge) is null) yield return $"gauges.pmInterlockGauge 指到不存在的壓力計 {Gauges.PmInterlockGauge}";
     }
 
@@ -373,6 +378,32 @@ public sealed record RecoveryConfig
     /// <summary>抽到多少 Torr 算完成（基礎壓力）。</summary>
     public double BaseTorr { get; init; } = 5e-3;
     public double PumpTimeoutS { get; init; } = 1800;
+}
+
+/// <summary>換鋼瓶程序（2026-12-17，保養頁）的清管 / 驗漏參數。數值為暫定，依前驅物與實機調整。</summary>
+public sealed record CanisterConfig
+{
+    /// <summary>6 口鋼瓶設定與更換紀錄。</summary>
+    public string Path { get; init; } = "data/canisters.json";
+    /// <summary>換鋼瓶進行中狀態（斷電後可續做）。</summary>
+    public string ChangePath { get; init; } = "data/canister-change.json";
+    public int PrePurgeCycles { get; init; } = 20;
+    public int PostPurgeCycles { get; init; } = 10;
+    /// <summary>清管抽真空到多少 Torr（經 ALD 閥、Chamber 粗抽、Dry pump）。</summary>
+    public double PumpTorr { get; init; } = 0.1;
+    /// <summary>抽到之後再抽幾秒。</summary>
+    public double PumpHoldS { get; init; } = 30;
+    /// <summary>充 N2（載氣 MFC 經旁通閥）到多少 Torr（看 Chamber 壓力）。</summary>
+    public double FillTorr { get; init; } = 20;
+    /// <summary>載氣流量（MFC 設定單位）。</summary>
+    public double CarrierFlow { get; init; } = 200;
+    /// <summary>鋼瓶降到幾 °C 以下才准拆。</summary>
+    public double CoolBelowDegC { get; init; } = 40;
+    /// <summary>驗漏（升壓率）量測秒數與上限。</summary>
+    public double LeakMeasureS { get; init; } = 120;
+    public double LeakLimitMtorrPerMin { get; init; } = 1.0;
+    /// <summary>自動步驟中單一等待（抽 / 充 / 降溫 / 升溫）的逾時。</summary>
+    public double StepTimeoutS { get; init; } = 1800;
 }
 
 /// <summary>人機設定。</summary>

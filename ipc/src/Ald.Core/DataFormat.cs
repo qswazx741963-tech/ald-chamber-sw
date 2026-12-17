@@ -32,6 +32,10 @@ public static class DataFormat
     public const int ChamberState = 1;
     /// <summary>data/heater-profiles.json（一鍵升溫的溫度組合）。</summary>
     public const int HeaterProfiles = 1;
+    /// <summary>鋼瓶設定與更換紀錄（data/canisters.json）、換鋼瓶進行中狀態（data/canister-change.json），2026-12-17。</summary>
+    public const int Canisters = 1;
+    /// <summary>批次中斷點（data/batch.json），2026-12-17。</summary>
+    public const int BatchCheckpoint = 1;
 
     private static readonly JsonDocumentOptions DocOpt = new()
     {

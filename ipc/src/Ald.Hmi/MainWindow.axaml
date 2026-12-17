@@ -605,7 +605,17 @@
                 </Grid>
             </TabItem>
             <TabItem Header="保養" x:Name="TabMaint">
-                <Grid ColumnDefinitions="*,*" Margin="8">
+                <TabControl x:Name="TabMaintSub">
+                    <TabControl.Styles>
+                        <Style Selector="TabItem /template/ ContentPresenter#PART_HeaderPresenter">
+                            <Setter Property="FontSize" Value="15" />
+                        </Style>
+                        <Style Selector="TabItem">
+                            <Setter Property="MinHeight" Value="34" />
+                        </Style>
+                    </TabControl.Styles>
+                    <TabItem Header="漏率測試 / 保養計數">
+<Grid ColumnDefinitions="*,*" Margin="8">
                     <!-- 左：漏率測試 -->
                     <DockPanel Grid.Column="0" Margin="4">
                         <StackPanel DockPanel.Dock="Top" Spacing="6">
@@ -647,6 +657,138 @@
                         <ListBox x:Name="LstMaint" FontFamily="monospace" FontSize="13" />
                     </DockPanel>
                 </Grid>
+                    </TabItem>
+                    <TabItem Header="鋼瓶（前驅物）" x:Name="TabCan">
+                        <Grid Margin="8">
+                            <!-- 鋼瓶總覽：6 口卡片 + 更換紀錄 -->
+                            <DockPanel x:Name="PnlCanList">
+                                <Border DockPanel.Dock="Top" Background="White" BorderBrush="#B8C4D0" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <TextBlock Text="鋼瓶（6 口）" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="TxtCanInfo" Foreground="#4A5866" VerticalAlignment="Center" TextWrapping="Wrap"
+                                                   Text="換鋼瓶全程有引導：機台能做的自動跑，要人動手的每一步都要勾選確認，紀錄存進保養履歷。限工程師、OFFLINE。" />
+                                    </StackPanel>
+                                </Border>
+                                <UniformGrid x:Name="GrdCan" DockPanel.Dock="Top" Columns="3" Rows="2" Height="372" />
+                                <Border DockPanel.Dock="Top" Background="#2B3D50" Padding="10,5" Margin="0,6,0,0">
+                                    <TextBlock Text="更換紀錄（最新在上；點一列看勾選明細）" Foreground="White" FontWeight="Bold" />
+                                </Border>
+                                <TextBlock x:Name="TxtCanHistHead" DockPanel.Dock="Top" FontFamily="monospace" FontSize="12" Background="#F1F4F8" Padding="12,4" />
+                                <TextBlock x:Name="TxtCanMarks" DockPanel.Dock="Bottom" FontFamily="monospace" FontSize="11" Foreground="#4A5866" TextWrapping="Wrap" MaxHeight="90" />
+                                <ListBox x:Name="LstCanHist" FontFamily="monospace" FontSize="12" />
+                            </DockPanel>
+                            <!-- 換鋼瓶精靈 -->
+                            <Grid x:Name="PnlCanWiz" ColumnDefinitions="390,*" IsVisible="False">
+                                <DockPanel Grid.Column="0" Margin="0,0,8,0">
+                                    <Border DockPanel.Dock="Top" Background="#2B3D50" Padding="10,6">
+                                        <TextBlock x:Name="TxtCanStepsHead" Foreground="White" FontWeight="Bold" />
+                                    </Border>
+                                    <ListBox x:Name="LstCanSteps" FontSize="13" Background="White" />
+                                </DockPanel>
+                                <DockPanel Grid.Column="1">
+                                    <Border DockPanel.Dock="Top" Background="White" BorderBrush="#B8C4D0" BorderThickness="1" Padding="10,6" Margin="0,0,0,6">
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                                                <TextBlock x:Name="TxtCanNo" VerticalAlignment="Center" />
+                                                <Button x:Name="BtnCanPause" Content="暫停" />
+                                                <Button x:Name="BtnCanAbort" Content="中止…" Background="#B03030" Foreground="White" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="TxtCanHead" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        </DockPanel>
+                                    </Border>
+                                    <Border DockPanel.Dock="Top" Background="#2B3D50" Padding="10,6">
+                                        <TextBlock x:Name="TxtCanStep" Foreground="White" FontWeight="Bold" FontSize="15" />
+                                    </Border>
+                                    <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#B8C4D0" BorderThickness="1" Padding="10,6" Margin="0,6,0,0">
+                                        <DockPanel>
+                                            <Button x:Name="BtnCanNext" DockPanel.Dock="Right" Content="下一步 ▶" FontWeight="Bold" />
+                                            <TextBlock x:Name="TxtCanWhy" Foreground="#8A5A00" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        </DockPanel>
+                                    </Border>
+                                    <ListBox x:Name="LstCanLog" DockPanel.Dock="Bottom" Height="110" FontFamily="monospace" FontSize="11" Margin="0,6,0,0" />
+                                    <Border Background="White" BorderBrush="#B8C4D0" BorderThickness="1" Padding="12">
+                                        <StackPanel Spacing="8">
+                                            <Border x:Name="BdCanHint" Background="#FDECEC" BorderBrush="#B03030" BorderThickness="1" CornerRadius="3" Padding="8,5">
+                                                <TextBlock x:Name="TxtCanHint" Foreground="#8A1C1C" TextWrapping="Wrap" />
+                                            </Border>
+                                            <!-- 自動步驟 -->
+                                            <StackPanel x:Name="PnlCanAuto" Spacing="6">
+                                                <TextBlock x:Name="TxtCanDetail" FontFamily="monospace" TextWrapping="Wrap" />
+                                                <ProgressBar x:Name="PbCan" Minimum="0" Maximum="100" Height="16" ShowProgressText="True" />
+                                                <TextBlock x:Name="TxtCanErr" Foreground="#B03030" FontWeight="Bold" TextWrapping="Wrap" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button x:Name="BtnCanRun" Content="開始這一步" />
+                                                    <Button x:Name="BtnCanBack" Content="回到「換墊片、鎖扭力」重做" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <!-- 人工步驟 -->
+                                            <StackPanel x:Name="PnlCanChecks" Spacing="6" />
+                                            <StackPanel x:Name="PnlCanInput" Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="新瓶序號" VerticalAlignment="Center" />
+                                                <TextBox x:Name="TxtCanSerial" Width="160" />
+                                                <TextBlock Text="批號" VerticalAlignment="Center" />
+                                                <TextBox x:Name="TxtCanLot" Width="120" />
+                                                <TextBlock Text="重量 g" VerticalAlignment="Center" />
+                                                <NumericUpDown x:Name="NumCanWeight" Minimum="0" Maximum="100000" Increment="1" FormatString="0.#" Width="120" />
+                                                <Button x:Name="BtnCanInfo" Content="存入" />
+                                            </StackPanel>
+                                            <Border x:Name="BdCanReview" Background="#F1F4F8" BorderBrush="#B8C4D0" BorderThickness="1" CornerRadius="3" Padding="8">
+                                                <StackPanel Spacing="6">
+                                                    <TextBlock x:Name="TxtCanReview" FontWeight="Bold" TextWrapping="Wrap" />
+                                                    <StackPanel x:Name="PnlCanReviewIn" Orientation="Horizontal" Spacing="8">
+                                                        <TextBox x:Name="TxtCanRvName" Width="150" Watermark="覆核者帳號" />
+                                                        <TextBox x:Name="TxtCanRvPw" Width="150" PasswordChar="●" Watermark="密碼" />
+                                                        <Button x:Name="BtnCanReview" Content="覆核登入" Background="#1565C0" Foreground="White" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </DockPanel>
+                            </Grid>
+                            <!-- 單口設定 -->
+                            <Border x:Name="PnlCanSet" IsVisible="False" Background="#80000000">
+                                <Border Background="White" Padding="18" CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Center" Width="560">
+                                    <StackPanel Spacing="7">
+                                        <TextBlock x:Name="TxtCanSetTitle" FontSize="18" FontWeight="Bold" />
+                                        <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" >
+                                            <TextBlock Grid.Row="0" Text="前驅物名稱" VerticalAlignment="Center" />
+                                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="TxtCsChem" Watermark="例如 TMA" Margin="0,2" />
+                                            <TextBlock Grid.Row="1" Text="用途" VerticalAlignment="Center" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="TxtCsUse" Watermark="例如 Al 前驅物" Margin="0,2" />
+                                            <TextBlock Grid.Row="2" Text="ALD 閥" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbCsValve" Width="220" Margin="0,2" />
+                                            <TextBlock Grid.Row="3" Text="加熱組" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbCsHeater" Width="220" Margin="0,2" />
+                                            <TextBlock Grid.Row="4" Text="清管載氣 MFC" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="CmbCsMfc" Width="220" Margin="0,2" />
+                                            <TextBlock Grid.Row="5" Text="快用完提醒" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,2">
+                                                <NumericUpDown x:Name="NumCsWarn" Minimum="0" Maximum="100000000" Increment="1000" FormatString="0" Width="180" />
+                                                <TextBlock Text="次（ALD 閥開次數；0 = 不提醒）" VerticalAlignment="Center" Foreground="Gray" />
+                                            </StackPanel>
+                                            <WrapPanel Grid.Row="6" Grid.Column="1" Margin="0,2">
+                                                <CheckBox x:Name="ChkCsBypass" Content="兩口鋼瓶（有旁通閥 / N2 入口）" Margin="0,0,12,0" />
+                                                <CheckBox x:Name="ChkCsPyro" Content="自燃性（換瓶要第二人覆核）" Margin="0,0,12,0" />
+                                                <CheckBox x:Name="ChkCsForce" Content="非自燃性也要覆核" />
+                                            </WrapPanel>
+                                            <TextBlock Grid.Row="7" Text="現有鋼瓶" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Row="7" Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,2">
+                                                <CheckBox x:Name="ChkCsInst" Content="已安裝（第一次建檔用）" />
+                                                <TextBox x:Name="TxtCsSerial" Width="160" Watermark="鋼瓶序號" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock x:Name="TxtCsErr" Foreground="#B03030" TextWrapping="Wrap" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                            <Button x:Name="BtnCsCancel" Content="取消" />
+                                            <Button x:Name="BtnCsOk" Content="存檔" Background="#1565C0" Foreground="White" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Border>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
             </TabItem>
             <TabItem Header="Event Log">
                 <DockPanel Margin="8">

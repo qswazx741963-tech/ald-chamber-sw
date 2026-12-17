@@ -11,7 +11,7 @@ namespace Ald.Comm;
 ///   - 命令：真空閥、加熱、MFC、ALD、馬達、Loadlock、Reset / 進安全狀態
 /// 所有命令都是「請求」，主控板與執行板還會再過互鎖。
 /// </summary>
-public sealed class MachineService : IMachine, IDisposable
+public sealed class MachineService : IMachine, IHeaterReadback, IDisposable
 {
     private volatile MachineConfig _cfg;
     private readonly MainBoardLink _link;
@@ -29,6 +29,34 @@ public sealed class MachineService : IMachine, IDisposable
         if (e.Count > 0) throw new ArgumentException(string.Join("；", e));
         _cfg = _cfg with { Mfc = _cfg.Mfc with { Channels = channels.ToList() } };
     }
+    /// <summary>
+    /// Config 頁套用新設定（2026-12-17）：換掉整份 config，互鎖預檢參數跟著換，連線中就馬上把互鎖 / 壓力計 / 加熱上限寫進主控板。
+    /// 主控板位址、槽位、記錄資料庫路徑這類要重新啟動人機才生效（呼叫端提示）。
+    /// </summary>
+    public void ApplyConfig(MachineConfig cfg)
+    {
+        var e = cfg.Validate().ToList();
+        if (e.Count > 0) throw new ArgumentException(string.Join("；", e));
+        _cfg = cfg with { MainBoard = _cfg.MainBoard, Slots = _cfg.Slots, Mfc = _cfg.Mfc };
+        Interlocks.Settings = cfg.ToInterlockSettings() with { ProcessMode = ProcessMode.State.Mode };
+        Loadlock.ArmSafePosSteps = cfg.Interlock.ArmSafePosSteps;
+        if (_link.Connected) WriteConfig(_link);
+    }
+
+    /// <summary>IO 監看用：某一槽最新的 Input Register（複本，離線回 null）。</summary>
+    public ushort[]? RawInput(int slot)
+    {
+        var img = _link.Slots.FirstOrDefault(x => x.Slot == slot);
+        return img is { Online: true } ? img.Input.ToArray() : null;
+    }
+
+    /// <summary>IO 監看用：讀 Holding Register（命令值）。離線回 null。</summary>
+    public ushort[]? RawHolding(ushort absAddr, ushort count)
+    {
+        if (!_link.Connected) return null;
+        try { return _link.ReadHolding(absAddr, count); } catch (Exception) { return null; }
+    }
+
     public LoadlockService Loadlock { get; }
     public AlarmManager Alarms { get; }
     /// <summary>目前製程模式（PEALD / O3），存在 config process.modePath。</summary>

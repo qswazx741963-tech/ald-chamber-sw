@@ -61,6 +61,7 @@ public partial class MainWindow
         if (SequenceRunning) { step = RunStep; return _runName; }
         if (XferRunning) { step = _xfer!.Step; return "傳片"; }
         if (LeakRunning) { step = _leak!.Step; return "漏率測試"; }
+        if (CanActive) { step = _can!.Current.Title; return $"換鋼瓶（{_can.Port.Title}）"; }
         return "";
     }
 

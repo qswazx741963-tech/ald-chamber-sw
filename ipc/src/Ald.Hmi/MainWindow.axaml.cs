@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         WireMode();
         WireConfirm();
         WireChamber();
+        WireCanister();
         WireRecovery();
         WireHeatProfile();
         WireAlarmHelp();
@@ -237,6 +238,7 @@ public partial class MainWindow : Window
         RenderHistory();
         RenderTower(s);
         RenderChamber(s);
+        RenderCanister();
         RenderRecovery();
         RenderHeatProfile();
     }

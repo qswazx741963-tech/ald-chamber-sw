@@ -28,6 +28,10 @@ public partial class MainWindow
                         case "WaferPop": OpenWaferPopup(C<Button>("BtnWaferReg")); break;   // 小窗是獨立視窗，要用螢幕擷取（import -window root）
                         case "Confirm": _ = Confirm("ALD V1 開", "按「確定」送出命令。"); break;
                         case "Danger": _ = Ask("PM 回填大氣", "注意：PM 有片 W01。\n回填後 PM 回到大氣。", danger: true); break;
+                        case "CanSet": OpenCanSet(1); break;
+                        case var x when x.StartsWith("Sel:"):   // 選子分頁：Sel:TabItem名稱
+                            if (this.FindControl<TabItem>(x[4..]) is { } ti) ti.IsSelected = true;
+                            break;
                         default: if (this.FindControl<Control>(name) is { } c) c.IsVisible = true; break;
                     }
             DispatcherTimer.RunOnce(() =>
