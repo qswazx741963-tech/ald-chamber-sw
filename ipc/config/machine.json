@@ -239,18 +239,26 @@
     "_gauge": "用哪一顆量壓升。Barocel 1000 Torr 滿刻度解析度不夠、APGX 互鎖暫存器只到 1 mTorr，所以預設用 WRG（Ion gauge，精度約 ±30 %，適合看趨勢）。之後若加低量程電容式真空計，改成 chamberManometer 並改它的 fullScaleTorr。",
     "chamberVolumeL": 20,
     "_chamberVolumeL": "PM 腔體 + 管路體積（L），換算漏氣量 Q = 壓升速率 × V。實機請依圖面填。",
-    "startBelowTorr": 5e-5,
+    "startBelowTorr": 5e-05,
     "crossoverTorr": 0.5,
     "pumpTimeoutS": 1800,
     "pumpS": 60,
     "settleS": 30,
     "measureS": 300,
     "limitMtorrPerMin": 1.0,
-    "abortAboveTorr": 1e-2
+    "abortAboveTorr": 0.01
   },
   "process": {
     "_comment": "製程硬體（2026-11-12）。aldValveNames = V1~V7 接的管路名稱（配方頁顯示用，待管路確認後填）。RF / O3 硬體確認前 rfReady / o3Ready 維持 false：含 RF / O3 的配方可以編輯，但不能執行",
-    "aldValveNames": [ "", "", "", "", "", "", "" ],
+    "aldValveNames": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
     "aldValveCount": 6,
     "rf1MaxW": 600,
     "rf2MaxW": 300,
@@ -269,5 +277,24 @@
     "machineSerial": "",
     "_serviceKey": "原廠服務碼金鑰，設備商出貨時寫入；空白 = 不能用原廠服務登入。當天服務碼：AldChamber --service-code 金鑰 序號 [日期]。",
     "serviceKey": ""
+  },
+  "canister": {
+    "_說明": "換鋼瓶程序（保養 → 鋼瓶）。清管：抽到 pumpTorr、保持 pumpHoldS 秒 ↔ 載氣經旁通充到 fillTorr；單口鋼瓶只抽。",
+    "path": "data/canisters.json",
+    "changePath": "data/canister-change.json",
+    "prePurgeCycles": 20,
+    "postPurgeCycles": 10,
+    "pumpTorr": 0.1,
+    "pumpHoldS": 30,
+    "fillTorr": 20,
+    "_carrierFlow": "清管 / 微正壓時載氣 MFC 設定值（sccm，依 MFC 規格）",
+    "carrierFlow": 200,
+    "_coolBelowDegC": "拆瓶前鋼瓶要降到這個溫度以下（°C）",
+    "coolBelowDegC": 40,
+    "leakMeasureS": 120,
+    "_leakLimitMtorrPerMin": "裝瓶後驗漏合格上限（mTorr/min）",
+    "leakLimitMtorrPerMin": 1.0,
+    "_stepTimeoutS": "每個自動步驟的逾時（s）",
+    "stepTimeoutS": 1800
   }
 }
