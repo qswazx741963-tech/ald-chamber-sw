@@ -147,7 +147,7 @@ public partial class MainWindow : Window
         _auto = new AutoRunJob(_m, _wafers, _m.Config.Transfer, _m.Config.Interlock.LoadlockZEnabled);
         _runIsAuto = true;
         _runName = $"自動跑片 {r.Name}";
-        _runRecipe = r;
+        _runRecipe = r.Compile();
         lock (_runLog) _runLog.Clear();
         string fail = "";
         RunPosition? stopAt = null;
@@ -179,7 +179,7 @@ public partial class MainWindow : Window
         _seq = new ProcessSequencer(_m) { CheckpointEveryCycles = _m.Config.Recovery.CheckpointEveryCycles };
         _runIsAuto = false;
         _runName = r.Name + (from is null ? "" : "（續跑）");
-        _runRecipe = r;
+        _runRecipe = r.Compile();
         lock (_runLog) _runLog.Clear();
         string fail = "";
         var seq = _seq;

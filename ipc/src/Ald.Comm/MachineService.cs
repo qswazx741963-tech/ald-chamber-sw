@@ -110,6 +110,11 @@ public sealed class MachineService : IMachine, IDisposable
         var pm = _cfg.Gauges.Find(_cfg.Gauges.PmInterlockGauge)!;
         WriteGauge(link, MainBoard.Holding.PmGaugeModel, pm);
         WriteGauge(link, MainBoard.Holding.LlGaugeModel, _cfg.Gauges.LoadlockGauge);
+        // 防 Turbo 回壓（2026-12-17）：前級壓力計 + 門檻
+        WriteGauge(link, MainBoard.Holding.FlGaugeModel, _cfg.Gauges.ForelineConvectron);
+        static ushort Mt(double torr) => (ushort)Math.Clamp(Math.Round(torr * 1000), 0, 60000);
+        link.Write(MainBoard.Holding.IlFlWarnMtorr, Mt(il.ForelineWarnTorr), Mt(il.ForelineMaxTorr),
+            (ushort)Math.Clamp(il.ForelineDebounceMs, 0, 10000), Mt(il.GvOpenMaxTorr));
         var lim = _cfg.Heaters.Channels.Select(h => Scaling.ToRaw(h.LimitDegC, HeaterBoard.Holding.HeaterLimitScale,
             HeaterBoard.Holding.HeaterLimitMin, HeaterBoard.Holding.HeaterLimitMax)).ToArray();
         link.Write(HeaterBoard.Holding.HeaterLimit, lim);

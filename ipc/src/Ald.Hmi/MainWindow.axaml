@@ -382,82 +382,120 @@
                 </Grid>
             </TabItem>
             <TabItem Header="Recipe">
-                <!-- 2026-11-12 改版：只負責編輯 / 檢查 / 存檔；執行一律從主頁 Sequence。ONLINE 或權限不足時只能看 -->
-                <DockPanel Margin="8">
-                    <!-- 上：選檔 + 存檔 + 版次 -->
-                    <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,6">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <ComboBox x:Name="CmbRecipeFile" MinWidth="280" PlaceholderText="選擇配方檔" />
-                            <Button x:Name="BtnRecipeReload" Content="重新整理" />
-                            <Button x:Name="BtnRecipeNew" Content="新配方" />
-                            <Button x:Name="BtnRecipeSave" Content="存檔" Background="#1565C0" Foreground="White" />
-                            <Button x:Name="BtnRecipeSaveAs" Content="另存新檔" />
-                            <Button x:Name="BtnRecipeCheck" Content="檢查" />
-                            <Button x:Name="BtnRecipeHist" Content="修改紀錄">
-                                <Button.Flyout>
-                                    <Flyout Placement="BottomEdgeAlignedLeft">
-                                        <ScrollViewer MaxHeight="420" Width="560">
-                                            <SelectableTextBlock x:Name="TxtRecipeHist" FontFamily="monospace" FontSize="13" TextWrapping="Wrap" />
-                                        </ScrollViewer>
-                                    </Flyout>
-                                </Button.Flyout>
-                            </Button>
-                            <TextBlock x:Name="TxtRecipeRev" VerticalAlignment="Center" Foreground="#5A6B7D" Margin="8,0,0,0" />
-                        </StackPanel>
-                        <Border x:Name="BdRecipeLock" Background="#FFF3CD" Padding="8,4" IsVisible="False">
-                            <TextBlock x:Name="TxtRecipeLock" />
-                        </Border>
-                        <Border x:Name="BdRecipeDiscard" Background="#FDE2E2" Padding="8,4" IsVisible="False">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock x:Name="TxtRecipeDiscard" VerticalAlignment="Center" />
-                                <Button x:Name="BtnRecipeDiscardOk" Content="放棄修改" />
-                                <Button x:Name="BtnRecipeDiscardNo" Content="取消" />
+                <!-- 2026-12-17 改版：通用步驟（每步自由設定）+ 重複區段；左邊配方清單（範本 / 我的配方）、中間步驟表（一步一窄欄）、下方選取步驟的細節。
+                     只負責編輯 / 檢查 / 存檔；執行一律從主頁 Sequence。ONLINE 或權限不足時只能看 -->
+                <Grid ColumnDefinitions="210,*" Margin="6">
+                    <!-- 左：配方清單 -->
+                    <Border Classes="card" Padding="0" Margin="0,0,6,0">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Background="#2B3D50" Padding="8,6">
+                                <TextBlock Text="配方清單" Foreground="White" FontWeight="Bold" />
+                            </Border>
+                            <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="6">
+                                <Button x:Name="BtnRecipeNew" Content="＋ 從範本建立" HorizontalAlignment="Stretch" ToolTip.Tip="用上面選的範本（沒選就用 ALD 標準範本）建一個新配方" />
+                                <Button x:Name="BtnRecipeCopy" Content="複製成新配方" HorizontalAlignment="Stretch" />
+                                <Button x:Name="BtnRecipeReload" Content="重新整理" HorizontalAlignment="Stretch" />
                             </StackPanel>
-                        </Border>
-                        <SelectableTextBlock x:Name="TxtRecipeMsg" Foreground="#B03030" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <!-- 2026-11-24 改版：參考使用者給的配方表，每個 Step 一欄橫向並排、參數直排 -->
-                    <Grid x:Name="PnlRecipeHead" DockPanel.Dock="Top" ColumnDefinitions="Auto,240,Auto,*,Auto,Auto" Margin="0,0,0,6">
-                        <TextBlock Text="配方名稱" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="Bold" />
-                        <TextBox Grid.Column="1" x:Name="TxtRName" />
-                        <TextBlock Grid.Column="2" Text="說明" VerticalAlignment="Center" Margin="12,0,6,0" FontWeight="Bold" />
-                        <TextBox Grid.Column="3" x:Name="TxtRDesc" Watermark="膜種、用途等（選填）" />
-                        <TextBlock Grid.Column="4" Text="製程類型" VerticalAlignment="Center" Margin="12,0,6,0" FontWeight="Bold" ToolTip.Tip="要跟機台目前的製程模式相同才能跑" />
-                        <ComboBox Grid.Column="5" x:Name="CmbRType" Width="140" />
-                    </Grid>
-                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
-                        <Button x:Name="BtnRStepAdd" Content="＋ 新增步驟 ▾" />
-                        <Button x:Name="BtnRValveNames" Content="閥管路名稱…">
-                            <Button.Flyout>
-                                <Flyout Placement="TopEdgeAlignedLeft">
-                                    <StackPanel Spacing="4" Width="280">
-                                        <TextBlock Text="V1~V7 接的管路（整台機器共用）" FontWeight="Bold" />
-                                        <Grid x:Name="GrdValveNames" ColumnDefinitions="40,*" />
-                                        <Button x:Name="BtnValveNamesSave" Content="儲存" HorizontalAlignment="Right" />
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                        </Button>
-                        <Button x:Name="BtnRMfcSpecs" Content="MFC 規格…" ToolTip.Tip="MFC 名稱 / 氣體、用途、滿刻度、單位（整台機器共用）" />
-                        <TextBlock x:Name="TxtRTotal" VerticalAlignment="Center" Foreground="#5A6B7D" />
-                    </StackPanel>
-                    <Border Classes="card">
-                        <ScrollViewer x:Name="SvRTable" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                            <Grid x:Name="GrdRTable" HorizontalAlignment="Left" VerticalAlignment="Top">
-                                <!-- 表格內控制項縮小，一個畫面看得到更多步驟 -->
-                                <Grid.Styles>
-                                    <Style Selector="TextBlock"><Setter Property="FontSize" Value="13" /></Style>
-                                    <Style Selector="TextBox"><Setter Property="MinHeight" Value="26" /><Setter Property="Padding" Value="5,2" /><Setter Property="FontSize" Value="13" /></Style>
-                                    <Style Selector="NumericUpDown"><Setter Property="MinHeight" Value="26" /><Setter Property="FontSize" Value="13" /></Style>
-                                    <Style Selector="NumericUpDown /template/ TextBox#PART_TextBox"><Setter Property="MinHeight" Value="26" /><Setter Property="Padding" Value="5,2" /></Style>
-                                    <Style Selector="ComboBox"><Setter Property="MinHeight" Value="26" /><Setter Property="Padding" Value="6,2" /><Setter Property="FontSize" Value="13" /></Style>
-                                    <Style Selector="CheckBox"><Setter Property="MinHeight" Value="22" /><Setter Property="FontSize" Value="13" /></Style>
-                                    <Style Selector="Button"><Setter Property="MinHeight" Value="22" /><Setter Property="FontSize" Value="12" /></Style>
-                                </Grid.Styles>
-                            </Grid>
-                        </ScrollViewer>
+                            <ListBox x:Name="LstRecipes" Background="White" />
+                        </DockPanel>
                     </Border>
-                </DockPanel>
+                    <DockPanel Grid.Column="1">
+                        <!-- 上：配方資訊 + 動作 -->
+                        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,6">
+                            <Border Classes="card" Padding="8,4">
+                                <Grid x:Name="PnlRecipeHead" ColumnDefinitions="Auto,200,Auto,*,Auto,110">
+                                    <TextBlock Text="名稱" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="Bold" />
+                                    <TextBox Grid.Column="1" x:Name="TxtRName" />
+                                    <TextBlock Grid.Column="2" Text="說明" VerticalAlignment="Center" Margin="10,0,6,0" FontWeight="Bold" />
+                                    <TextBox Grid.Column="3" x:Name="TxtRDesc" Watermark="膜種、用途等（選填）" />
+                                    <TextBlock Grid.Column="4" Text="類型" VerticalAlignment="Center" Margin="10,0,6,0" FontWeight="Bold" ToolTip.Tip="要跟機台目前的製程模式相同才能跑" />
+                                    <ComboBox Grid.Column="5" x:Name="CmbRType" HorizontalAlignment="Stretch" />
+                                </Grid>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Button x:Name="BtnRStepAdd" Content="＋ 空白 Step" ToolTip.Tip="插在選取的步驟後面（全部沿用 / 關，10 s）" />
+                                <Button x:Name="BtnRStepTpl" Content="＋ 從範本插入 ▾" ToolTip.Tip="插進來之後每一格都可以改" />
+                                <Button x:Name="BtnRLoop" Content="⟲ 設重複區段" ToolTip.Tip="選取的步驟到後面幾步重複 N 次" />
+                                <Button x:Name="BtnRecipeCheck" Content="檢查" />
+                                <Button x:Name="BtnRecipeHist" Content="修改紀錄">
+                                    <Button.Flyout>
+                                        <Flyout Placement="BottomEdgeAlignedLeft">
+                                            <ScrollViewer MaxHeight="420" Width="560">
+                                                <SelectableTextBlock x:Name="TxtRecipeHist" FontFamily="monospace" FontSize="13" TextWrapping="Wrap" />
+                                            </ScrollViewer>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                                <Button x:Name="BtnRValveNames" Content="閥名稱…">
+                                    <Button.Flyout>
+                                        <Flyout Placement="BottomEdgeAlignedLeft">
+                                            <StackPanel Spacing="4" Width="280">
+                                                <TextBlock Text="AV1~AV7 接的管路（整台機器共用）" FontWeight="Bold" />
+                                                <Grid x:Name="GrdValveNames" ColumnDefinitions="40,*" />
+                                                <Button x:Name="BtnValveNamesSave" Content="儲存" HorizontalAlignment="Right" />
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                                <Button x:Name="BtnRMfcSpecs" Content="MFC 規格…" ToolTip.Tip="MFC 名稱 / 氣體、用途、滿刻度、單位（整台機器共用）" />
+                                <TextBlock x:Name="TxtRecipeRev" VerticalAlignment="Center" Foreground="#5A6B7D" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="330" />
+                                <Button x:Name="BtnRecipeSaveAs" Content="另存新檔" />
+                                <Button x:Name="BtnRecipeSave" Content="存檔" Background="#1565C0" Foreground="White" FontWeight="Bold" />
+                            </StackPanel>
+                            <Border x:Name="BdRecipeLock" Background="#FFF3CD" Padding="8,4" IsVisible="False">
+                                <TextBlock x:Name="TxtRecipeLock" />
+                            </Border>
+                            <Border x:Name="BdRecipeDiscard" Background="#FDE2E2" Padding="8,4" IsVisible="False">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="TxtRecipeDiscard" VerticalAlignment="Center" />
+                                    <Button x:Name="BtnRecipeDiscardOk" Content="放棄修改" />
+                                    <Button x:Name="BtnRecipeDiscardNo" Content="取消" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <!-- 下：選取步驟的細節 + 檢查結果 -->
+                        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,300" Height="196" Margin="0,6,0,0">
+                            <Border Classes="card" Padding="0" Margin="0,0,6,0">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Top" x:Name="BdRDetailHead" Background="#2B3D50" Padding="8,4">
+                                        <DockPanel>
+                                            <StackPanel x:Name="PnlRStepOps" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="3" />
+                                            <TextBlock x:Name="TxtRDetailHead" Foreground="White" FontWeight="Bold" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Border>
+                                    <ScrollViewer>
+                                        <StackPanel x:Name="PnlRDetail" Margin="8,4" Spacing="4" />
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                            <Border Grid.Column="1" Classes="card" Padding="0">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Top" Background="#2B3D50" Padding="8,4">
+                                        <TextBlock Text="檢查 / 訊息" Foreground="White" FontWeight="Bold" />
+                                    </Border>
+                                    <TextBlock DockPanel.Dock="Bottom" x:Name="TxtRTotal" Margin="8,2,8,4" Foreground="#5A6B7D" TextWrapping="Wrap" FontSize="12" />
+                                    <ScrollViewer>
+                                        <SelectableTextBlock x:Name="TxtRecipeMsg" Margin="8,4" Foreground="#B03030" TextWrapping="Wrap" FontSize="13" />
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                        <Border Classes="card" Padding="0">
+                            <ScrollViewer x:Name="SvRTable" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                                <Grid x:Name="GrdRTable" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                    <Grid.Styles>
+                                        <Style Selector="TextBlock"><Setter Property="FontSize" Value="13" /></Style>
+                                        <Style Selector="TextBox"><Setter Property="MinHeight" Value="24" /><Setter Property="Padding" Value="4,1" /><Setter Property="FontSize" Value="13" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Background" Value="Transparent" /></Style>
+                                        <Style Selector="TextBox.num"><Setter Property="TextAlignment" Value="Right" /><Setter Property="FontFamily" Value="DejaVu Sans Mono, Consolas, monospace" /></Style>
+                                        <Style Selector="TextBox.bad"><Setter Property="Background" Value="#F8C9C9" /></Style>
+                                        <Style Selector="ComboBox"><Setter Property="MinHeight" Value="24" /><Setter Property="Padding" Value="4,0" /><Setter Property="FontSize" Value="12" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Background" Value="Transparent" /></Style>
+                                        <Style Selector="Button"><Setter Property="MinHeight" Value="22" /><Setter Property="FontSize" Value="12" /></Style>
+                                    </Grid.Styles>
+                                </Grid>
+                            </ScrollViewer>
+                        </Border>
+                    </DockPanel>
+                </Grid>
             </TabItem>
             <TabItem Header="批次">
                 <Grid ColumnDefinitions="*,*" Margin="8">

@@ -152,6 +152,9 @@ int main(void)
     run(3000);
     vm_view(&v);
     CHECK(v.sv_state == 1);
+    /* 粗抽到 crossover 以下才關粗抽、開 GV（PM-11：PM 壓力 > IL_GV_MAX_MTORR 1 Torr 不准開 GV） */
+    for (int i = 0; i < 600 && (vm_view(&v), v.pm_torr > 0.5f); i++) run(100);
+    CHECK(v.pm_torr < 0.5f);
     HR(3, VAC_HR_DO_CMD) &= (uint16_t)~(1u << VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH);
     run(40000);
     CHECK(IR(3, VAC_IR_DI) & (1u << VAC_IR_DI_BIT_TURBO_AT_SPEED));
@@ -183,6 +186,33 @@ int main(void)
     vm_view(&v);
     CHECK(v.pm_torr < 1e-3f);
     HR(0, MAIN_HR_IL_FORELINE_OFF_MAX_S) = 60;
+
+    printf("- 防 Turbo 回壓：製程抽氣（GV 關、Chamber 粗抽開）前級壓力高 → 隔離 Turbo、粗抽照開；隔離太久（設 5 s）→ 停 Turbo\n");
+    HR(3, VAC_HR_DO_CMD) &= (uint16_t)~(1u << VAC_HR_DO_CMD_BIT_TURBO_GV);
+    run(3000);
+    HR(3, VAC_HR_DO_CMD) |= 1u << VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH;
+    vm_knobs()->foreline_load_torr = 3.0f;
+    run(6000);
+    CHECK(IR(0, MAIN_IR_FL_STATE) == MAIN_IR_FL_STATE_HIGH);
+    CHECK(!(IR(3, VAC_IR_DO_FB) & (1u << VAC_IR_DO_FB_BIT_TURBO_ROUGH)));   /* Turbo 隔離 */
+    CHECK(IR(3, VAC_IR_DO_FB) & (1u << VAC_IR_DO_FB_BIT_CHAMBER_ROUGH));    /* 製程抽氣照開 */
+    CHECK(IR(0, MAIN_IR_IL_DENY2) & (1u << MAIN_IR_IL_DENY2_BIT_FORELINE_HIGH));
+    vm_knobs()->foreline_load_torr = 0.0f;
+    run(8000);
+    CHECK(IR(0, MAIN_IR_FL_STATE) == MAIN_IR_FL_STATE_NORMAL);
+    CHECK(IR(3, VAC_IR_DO_FB) & (1u << VAC_IR_DO_FB_BIT_TURBO_ROUGH));      /* 壓力回來 → 前級閥開回 */
+    HR(0, MAIN_HR_IL_FORELINE_OFF_MAX_S) = 5;
+    vm_knobs()->foreline_load_torr = 3.0f;
+    run(12000);
+    CHECK(IR(0, MAIN_IR_FL_STATE) == MAIN_IR_FL_STATE_TRIP);
+    CHECK(!(IR(3, VAC_IR_DO_FB) & (1u << VAC_IR_DO_FB_BIT_TURBO_ON)));      /* 停 Turbo */
+    CHECK(IR(3, VAC_IR_DO_FB) & (1u << VAC_IR_DO_FB_BIT_CHAMBER_ROUGH));
+    vm_knobs()->foreline_load_torr = 0.0f;
+    HR(3, VAC_HR_DO_CMD) &= (uint16_t)~(1u << VAC_HR_DO_CMD_BIT_TURBO_ON);  /* IPC 清掉 TURBO_ON 才解除 */
+    run(8000);
+    CHECK(IR(0, MAIN_IR_FL_STATE) == MAIN_IR_FL_STATE_NORMAL);
+    HR(0, MAIN_HR_IL_FORELINE_OFF_MAX_S) = 60;
+    HR(3, VAC_HR_DO_CMD) &= (uint16_t)~(1u << VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH);
 
     printf("- 加熱：Chamber upper 設 150 °C，10 分鐘內 > 140 °C、不超過 160 °C\n");
     HR(2, HEAT_HR_HEATER_SP + 6) = 1500;

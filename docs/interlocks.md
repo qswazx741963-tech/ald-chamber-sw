@@ -55,17 +55,22 @@
 | MON-03 | 主控板收到的 SLK TLM 超過 IL_LL_STALE_MS（預設 500 ms）沒更新 | 視為 Loadlock 狀態不明 → PM-01~06 全擋，PM 在跑則觸發 MON-01 |
 | MON-04 | Heater module 在動，但手臂不在外面（或 LL 狀態不明） | Heater 軸立刻 STOP |
 | MON-05 | LL 粗抽中（共用 Dry Pump） | Turbo 前級閥、Chamber 粗抽閥暫關；前級閥被暫關超過 IL_FORELINE_OFF_MAX_S → 停 LL 粗抽 |
+| MON-06 | 防 Turbo 回壓：Turbo 在轉速、GV 關、前級壓力 > IL_FL_WARN_MTORR 持續 IL_FL_DEBOUNCE_MS | 只關 Turbo 前級閥（隔離 Turbo），**Chamber 粗抽閥不動、製程繼續**；壓力回到 80 % 警告值以下自動恢復；隔離超過 IL_FORELINE_OFF_MAX_S → 進 MON-07 |
+| MON-07 | GV 開且前級壓力 > IL_FL_MAX_MTORR，或 MON-06 隔離太久 | 關 GV、停 Turbo（FL_STATE = TRIP）；IPC 收回 TURBO_ON 且前級 ≤ 警告值才解除。壓力計故障 / 離線一律當壓力高 |
 
 ## 四、PM 內部
 
 | 編號 | 動作 | 條件 | 實作位置 |
 | --- | --- | --- | --- |
 | PM-10 | Chamber vent | Turbo 未在轉速、Gate valve 已關 | 槽 3 板內 + IPC |
-| PM-11 | Turbo gate valve 開 | Dry pump 運轉、無警報、Foreline 壓力 OK（TODO） | 槽 3 板內 |
+| PM-11 | Turbo gate valve 開 | Dry pump 運轉、無警報、前級狀態 NORMAL（非 HIGH/TRIP）、PM 壓力 ≤ IL_GV_MAX_MTORR | 主控板 |
 | PM-12 | RF on | Lid / Lid cover 關、RF 線到位、**製程模式 = PEALD**（O3 模式一律不准，見 `process-mode.md`） | IPC + 硬體線 |
 | PM-13 | 加熱器 | 過溫開關未動作 | 槽 2 板內 + 硬體切電源 |
 
 ## 五、待確認
+
+- 前級壓力計安裝位置：目前假設在 Turbo 前級閥之後的共用管路；門檻 2 / 5 Torr 暫定，待 TURBOVAC 450i 手冊確認。
+- 製程抽氣：製程中 GV 關、Turbo 保持轉速，Chamber 由 Dry pump 經粗抽閥直抽（2026-12-17 使用者確認）。
 
 - 開 SV 壓力條件 2026-11-11 改為「LL、PM 都 < 1 Torr」（使用者決定，`IL_SV_MODE = BELOW`）。若之後 LL 加 mTorr 級壓力計，可切回壓差模式（`DIFF`）。
 - PM 互鎖壓力計：預設 Chamber APGX-H（槽 3 AI 3）。Barocel 滿刻度 1000 Torr，1 Torr 以下量不準，不拿來判斷開 SV；型號選單見 `gauges.md`。

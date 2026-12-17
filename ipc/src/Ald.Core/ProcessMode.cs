@@ -51,7 +51,7 @@ public static class ProcessModes
     public static ProcessKit KitFor(ProcessMode m) => m == ProcessMode.O3 ? ProcessKit.O3 : ProcessKit.Peald;
 
     /// <summary>舊配方（沒有 processType）判斷是哪一種：有用 O3 → O3，其他 → PEALD。</summary>
-    public static ProcessMode Infer(ProcessRecipe r) => r.AldSegments.Any(g => g.O3SetPct > 0) ? ProcessMode.O3 : ProcessMode.Peald;
+    public static ProcessMode Infer(ProcessRecipe r) => r.AldSegments.Any(g => g.O3SetPct > 0) || r.Steps.Any(s => s.O3Pct > 0) ? ProcessMode.O3 : ProcessMode.Peald;
 
     /// <summary>切換模式前的檢查；回傳不能切的原因（空 = 可以）。</summary>
     /// <param name="rfControlled">RF 已由本系統控制（config process.rfReady）。這時要讀得到 RF 實際狀態才能確認 RF 已關，讀不到就不准切（fail closed）。</param>
@@ -89,7 +89,7 @@ public static class ProcessModes
         if (hw.RequireKitId && s.Connected && s.Kit != KitFor(mode))
             e.Add($"硬體確認不符：模式設定 {Text(mode)}，但 PM 上偵測到{Text(s.Kit)}");
         if (r.AldSegments.Any(g => g.UsesRf) && !hw.RfReady) e.Add("配方有 RF 步驟，但 RF 控制還沒接上（硬體確認後才能執行）");
-        if (r.AldSegments.Any(g => g.O3SetPct > 0) && !hw.O3Ready) e.Add("配方有用 O3，但 O3 產生器控制還沒接上（硬體確認後才能執行）");
+        if ((r.AldSegments.Any(g => g.O3SetPct > 0) || r.Steps.Any(x => x.O3Pct > 0)) && !hw.O3Ready) e.Add("配方有用 O3，但 O3 產生器控制還沒接上（硬體確認後才能執行）");
         return e;
     }
 }

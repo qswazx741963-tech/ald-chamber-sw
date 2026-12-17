@@ -102,6 +102,8 @@ public sealed class AlarmManager
         {
             if (s.DryPumpAlarm) yield return new("DRYPUMP", AlarmLevel.Alarm, "真空", "Dry pump 警報");
             if (s.TurboAlarm) yield return new("TURBO", AlarmLevel.Alarm, "真空", "Turbo pump 警報");
+            if (s.ForelineState == 1) yield return new("FORELINE_HIGH", AlarmLevel.Warning, "真空", $"前級壓力過高{(double.IsFinite(s.ForelineTorr) ? $"（{s.ForelineTorr:G3} Torr）" : "")}：已隔離 Turbo，製程抽氣照常；隔離太久會自動停 Turbo");
+            if (s.ForelineState == 2) yield return new("FORELINE_TRIP", AlarmLevel.Alarm, "真空", "防 Turbo 回壓跳脫：已關 GV、停 Turbo（檢查 Dry pump、前級管路、製程氣量）");
             if (s.VacuumBlocked != VacuumOutputs.None)
                 yield return new("VAC_BLOCKED", AlarmLevel.Warning, "真空", $"真空板互鎖擋下：{s.VacuumBlocked}");
             if (!s.ChamberLidClosed) yield return new("PM_LID", AlarmLevel.Warning, "真空", "Chamber lid 未關");

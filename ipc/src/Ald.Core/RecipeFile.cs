@@ -30,8 +30,9 @@ public static class RecipeFile
     /// </summary>
     public static ProcessRecipe Parse(string json)
     {
-        DataFormat.Check(json, DataFormat.Recipe, "配方檔");
+        int ver = DataFormat.Check(json, DataFormat.Recipe, "配方檔");
         var r = ParseSteps(json);
+        r = ver < 5 ? Upgrade4(r) : r with { Steps = r.Steps.Select(s => s.Normalized()).ToList() };
         if (r.ProcessType is null) r = r with { ProcessType = ProcessModes.Infer(r) };
         return r with { SchemaVersion = DataFormat.Recipe };
     }
@@ -46,8 +47,46 @@ public static class RecipeFile
         return o.Convert();
     }
 
+    /// <summary>
+    /// 第 4 版以前 → 第 5 版：由種類補上通用設定；ALD 步驟展開成一般步驟 + 重複區段（每個子步驟一步），
+    /// ALD 步驟本身的 MFC 併到第一個子步驟（子步驟自己有設定的通道不動），O3 放在區段第一步。
+    /// </summary>
+    public static ProcessRecipe Upgrade4(ProcessRecipe r)
+    {
+        var steps = new List<ProcessStep>();
+        var loops = new List<StepLoop>(r.Loops);
+        foreach (var st0 in r.Steps)
+        {
+            var st = st0.FromLegacyKind();
+            if (st.Kind != StepKind.Ald || st.Ald is not { } a || a.Steps.Count == 0) { steps.Add(st.Normalized()); continue; }
+            int from = steps.Count;
+            for (int j = 0; j < a.Steps.Count; j++)
+            {
+                var x = a.Steps[j];
+                double?[]? mfc = x.Mfc is { } m ? (double?[])m.Clone() : null;
+                if (j == 0 && st.Mfc is { } outer && outer.Any(v => v is not null))
+                {
+                    mfc ??= new double?[8];
+                    for (int c = 0; c < 8 && c < outer.Length; c++) mfc[c] ??= outer[c];
+                }
+                steps.Add(new ProcessStep
+                {
+                    Name = x.Label.Length > 0 ? x.Label : $"{st.Name} {j + 1}",
+                    TimeS = x.DurationMs / 1000.0, Valves = x.ValveMask, Mfc = mfc, Rf1W = x.Rf1W, Rf2W = x.Rf2W,
+                    O3Pct = j == 0 && a.O3SetPct > 0 ? a.O3SetPct : null,
+                }.Normalized());
+            }
+            loops.Add(new StepLoop(from, steps.Count - 1, a.Cycles) { Name = st.Name });
+        }
+        return r with { Steps = steps, Loops = loops };
+    }
+
     public static string ToJson(ProcessRecipe r)
-        => JsonSerializer.Serialize(r with { SchemaVersion = DataFormat.Recipe, ProcessType = r.ProcessType ?? ProcessModes.Infer(r) }, Opt);
+        => JsonSerializer.Serialize(r with
+        {
+            SchemaVersion = DataFormat.Recipe, ProcessType = r.ProcessType ?? ProcessModes.Infer(r),
+            Steps = r.Steps.Select(s => s.Normalized()).ToList(),
+        }, Opt);
 
     public static ProcessRecipe Load(string path)
     {
@@ -130,6 +169,8 @@ public static class RecipeText
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"配方 {r.Name}{(r.Revision > 0 ? $"（版次 {r.Revision}）" : "")}　製程類型 {ProcessModes.Text(r.ProcessType ?? ProcessModes.Infer(r))}");
+        foreach (var l in r.Loops.OrderBy(x => x.From))
+            sb.AppendLine($"重複區段 Step {l.From + 1}~{l.To + 1} ×{l.Count}{(l.Name.Length > 0 ? $" {l.Name}" : "")}{(r.IsBoardLoop(l) ? "（製程板）" : "（IPC）")}");
         for (int i = 0; i < r.Steps.Count; i++)
         {
             var st = r.Steps[i];
@@ -144,13 +185,18 @@ public static class RecipeText
     /// <summary>一個步驟的一行摘要。</summary>
     public static string StepSummary(ProcessStep st)
     {
-        string mfc = st.Mfc is { } m && m.Any(v => v is not null) ? "，" + Mfc(m) : "";
+        string mfc = st.UsesMfc && st.Mfc is { } m && m.Any(v => v is not null) ? "，" + Mfc(m) : "";
+        string pump = st.Pumping switch { PumpMode.Process => "Dry pump 製程抽氣，", PumpMode.Stop => "停止抽氣，", _ => "" };
+        string valves = st.Valves != 0 ? $"，開 {AldStepText.Valves(st.Valves).Replace('V', 'V')}" : "";
+        string purge = st.Purge ? "，PURGE 開" : "";
+        string o3 = st.O3Pct is { } o ? $"，O3 {o:0.#} %" : "";
         return st.Kind switch
         {
-            StepKind.PumpDown => $"抽真空到 {st.Pump?.BaseTorr:G3} Torr（最多 {st.TimeS:0} s）",
-            StepKind.HeatCheck => "確認溫度 " + string.Join("、", (st.Heat?.HeaterSpDegC ?? []).Select((t, ch) => (t, ch)).Where(v => v.t > 0).Select(v => $"#{v.ch + 1} {v.t:0} °C")),
-            StepKind.Gas => $"通氣 {st.TimeS:0.#} s{mfc}",
-            StepKind.Ald => $"ALD {st.Ald?.Cycles} cycles{(st.Ald?.O3SetPct > 0 ? $"，O3 {st.Ald.O3SetPct:0.#} %" : "")}{mfc}",
+            StepKind.PumpDown => $"Turbo 抽底壓到 {st.Pump?.BaseTorr:G3} Torr（最多 {st.TimeS:0} s）",
+            StepKind.HeatCheck => pump + "確認溫度 " + string.Join("、", (st.Heat?.HeaterSpDegC ?? []).Select((t, ch) => (t, ch)).Where(v => v.t > 0).Select(v => $"#{v.ch + 1} {v.t:0} °C")) + valves + purge + mfc,
+            StepKind.Gas when st.End == StepEnd.Pressure => pump + $"等壓力{(st.PressureRising ? "升到" : "降到")} {st.TargetTorr:G3} Torr（最多 {st.TimeS:0} s）" + valves + purge + mfc + o3,
+            StepKind.Gas => pump + $"{st.TimeS:0.###} s" + valves + purge + mfc + o3,
+            StepKind.Ald => $"ALD {st.Ald?.Cycles} cycles（製程板）{(st.Ald?.O3SetPct > 0 ? $"，O3 {st.Ald.O3SetPct:0.#} %" : "")}{mfc}",
             StepKind.Vent => $"回填到 {st.Vent?.TargetTorr:0} Torr",
             _ => "",
         };

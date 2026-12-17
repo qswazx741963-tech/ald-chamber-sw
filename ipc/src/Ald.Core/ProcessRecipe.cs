@@ -24,10 +24,21 @@ public sealed record ProcessRecipe
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public ProcessMode? ProcessType { get; init; }
 
-    /// <summary>步驟，依序執行。</summary>
+    /// <summary>步驟，依序執行。2026-12-17 起每個步驟都是「通用步驟」：結束條件、抽氣模式、閥、MFC、RF、O3、溫度確認都可以自由設定。</summary>
     public List<ProcessStep> Steps { get; init; } = new();
 
-    public const int MaxSteps = 40;
+    /// <summary>
+    /// 重複區段（Step From~To 重複 Count 次，索引 0 起算、含頭尾）。
+    /// 區段內每一步都是「只動閥 / RF / MFC、依時間結束、≤ 60 s」→ 交給製程板用 1 kHz 執行（= ALD cycle）；
+    /// 否則由 IPC 一步一步跑（每步要 ≥ 1 s，例如抽氣 / 通氣循環清腔）。
+    /// </summary>
+    public List<StepLoop> Loops { get; init; } = new();
+
+    public const int MaxSteps = 60;
+    /// <summary>IPC 執行的重複區段展開後，整份配方最多幾步。</summary>
+    public const int MaxExpandedSteps = 2000;
+    /// <summary>不在製程板重複區段內的步驟，時間最少要這麼久（IPC 計時精度約 0.2 s）。</summary>
+    public const double MinIpcStepS = 1.0;
 
     // ------------------------------------------------------------ 常用的單一動作配方
     public static ProcessRecipe Of(string name, params ProcessStep[] steps) => new() { Name = name, Steps = steps.ToList() };
@@ -36,8 +47,65 @@ public sealed record ProcessRecipe
     public static ProcessRecipe VentOnly(string name, VentParams? p = null, double timeoutS = 600)
         => Of(name, ProcessStep.NewVent(p, timeoutS));
 
+    // ------------------------------------------------------------ 重複區段
+    /// <summary>第 i 步在哪個重複區段（沒有 = null）。</summary>
+    public StepLoop? LoopOf(int i) => Loops.FirstOrDefault(l => i >= l.From && i <= l.To);
+
+    /// <summary>這個區段能不能交給製程板跑（ms 精度）。</summary>
+    public bool IsBoardLoop(StepLoop l)
+    {
+        if (l.From < 0 || l.To >= Steps.Count || l.To < l.From) return false;
+        var seg = Steps.Skip(l.From).Take(l.To - l.From + 1).ToList();
+        if (seg.Count > AldRecipe.MaxSteps) return false;
+        if (!seg.All(s => s.IsFastCapable)) return false;
+        return ToAld(l).MfcPresets().Count <= AldRecipe.MaxMfcPresets;
+    }
+
+    /// <summary>製程板區段 → ALD 步驟表（每一步 = 一個子步驟，MFC 有設定就在那個子步驟切換）。O3 取區段第一步的設定。</summary>
+    public AldRecipe ToAld(StepLoop l)
+    {
+        var seg = Steps.Skip(l.From).Take(l.To - l.From + 1).ToList();
+        return new AldRecipe
+        {
+            Name = l.Name.Length > 0 ? l.Name : $"ALD Step {l.From + 1}~{l.To + 1}",
+            Cycles = l.Count,
+            O3SetPct = seg.Count > 0 ? seg[0].O3Pct ?? 0 : 0,
+            Steps = seg.Select(s => new AldStep(s.Name, s.Valves, (int)Math.Round(s.TimeS * 1000))
+            {
+                Mfc = s.Mfc is { } m && m.Any(v => v is not null) ? (double?[])m.Clone() : null,
+                Rf1W = s.Rf1W, Rf2W = s.Rf2W,
+            }).ToList(),
+        };
+    }
+
+    /// <summary>
+    /// 編成執行用的配方：製程板區段變成一個 ALD 步驟，IPC 區段展開成重複的步驟。
+    /// 沒有重複區段時原樣回傳（已經編過的配方再編一次結果相同，中斷點的步驟索引因此一致）。
+    /// </summary>
+    public ProcessRecipe Compile()
+    {
+        if (Loops.Count == 0) return this;
+        var list = new List<ProcessStep>();
+        for (int i = 0; i < Steps.Count; i++)
+        {
+            var l = Loops.FirstOrDefault(x => x.From == i);
+            if (l is null || l.To < l.From || l.To >= Steps.Count) { list.Add(Steps[i]); continue; }
+            if (IsBoardLoop(l))
+            {
+                var ald = ToAld(l);
+                list.Add(ProcessStep.NewAld(ald, name: ald.Name));
+            }
+            else
+                for (int n = 0; n < l.Count && list.Count <= MaxExpandedSteps; n++)
+                    for (int k = l.From; k <= l.To; k++)
+                        list.Add(Steps[k] with { Name = $"{Steps[k].Name}（{n + 1}/{l.Count}）" });
+            i = l.To;
+        }
+        return this with { Steps = list, Loops = new() };
+    }
+
     // ------------------------------------------------------------ 查詢
-    [JsonIgnore] public IEnumerable<AldRecipe> AldSegments => Steps.Where(s => s.Kind == StepKind.Ald && s.Ald is not null).Select(s => s.Ald!);
+    [JsonIgnore] public IEnumerable<AldRecipe> AldSegments => Compile().Steps.Where(s => s.Kind == StepKind.Ald && s.Ald is not null).Select(s => s.Ald!);
     /// <summary>ALD 總時間（秒，不含抽真空 / 等溫度 / 回填）。</summary>
     [JsonIgnore] public double AldSeconds => AldSegments.Sum(g => g.TotalSeconds);
     [JsonIgnore] public bool PumpsFirst => Steps.Count > 0 && Steps[0].Kind == StepKind.PumpDown;
@@ -53,7 +121,7 @@ public sealed record ProcessRecipe
 
     /// <summary>MFC 通道 c 在整個製程中有沒有用到（任何一步設定 &gt; 0，含 ALD 子步驟切換）：用到的通道開上游閥。</summary>
     public bool MfcUsed(int c) => Steps.Any(s =>
-        s.Mfc is { } m && c < m.Length && m[c] > 0
+        s.UsesMfc && s.Mfc is { } m && c < m.Length && m[c] > 0
         || s.Ald is { } a && a.Steps.Any(x => x.Mfc is { } sm && c < sm.Length && sm[c] > 0));
 
     /// <summary>每一步開始時（套用這步 MFC 設定後）的 MFC 設定值；ALD 子步驟切換後的值帶到下一步。</summary>
@@ -63,7 +131,7 @@ public sealed record ProcessRecipe
         var list = new List<double[]>();
         foreach (var s in Steps)
         {
-            if (s.Kind is StepKind.Vent) cur = new double[8];
+            if (s.Kind is StepKind.Vent or StepKind.PumpDown) cur = new double[8];
             if (s.UsesMfc && s.Mfc is { } m)
                 for (int c = 0; c < 8 && c < m.Length; c++) if (m[c] is { } v) cur[c] = v;
             list.Add((double[])cur.Clone());
@@ -78,12 +146,83 @@ public sealed record ProcessRecipe
         if (Steps.Count > MaxSteps) yield return $"步驟最多 {MaxSteps} 個";
         for (int i = 0; i < Steps.Count; i++)
             foreach (var e in Steps[i].Validate()) yield return $"Step {i + 1} {Steps[i].Name}：{e}";
-        if (ProcessType == ProcessMode.Peald && AldSegments.Any(g => g.O3SetPct > 0)) yield return "PEALD 配方不能設定 O3（要用 O3 請把製程類型改成 O3）";
-        if (ProcessType == ProcessMode.O3 && AldSegments.Any(g => g.UsesRf)) yield return "O3 配方不能有 RF 步驟（要用 RF 請把製程類型改成 PEALD）";
+
+        // 重複區段
+        var sorted = Loops.OrderBy(l => l.From).ToList();
+        for (int j = 0; j < sorted.Count; j++)
+        {
+            var l = sorted[j];
+            string at = $"重複區段 Step {l.From + 1}~{l.To + 1}";
+            if (l.From < 0 || l.To >= Steps.Count || l.To < l.From) { yield return $"{at}：範圍超出步驟"; continue; }
+            if (j > 0 && l.From <= sorted[j - 1].To) yield return $"{at}：跟前一個重複區段重疊";
+            if (l.Count is < 1 or > 60000) yield return $"{at}：次數需在 1–60000";
+            if (IsBoardLoop(l))
+            {
+                for (int k = l.From + 1; k <= l.To; k++)
+                    if (Steps[k].O3Pct is not null) yield return $"Step {k + 1} {Steps[k].Name}：O3 設定只能放在重複區段的第一步";
+            }
+            else
+            {
+                long expanded = (long)(l.To - l.From + 1) * l.Count;
+                if (expanded > MaxExpandedSteps) yield return $"{at}：有步驟不能交給製程板（要依時間結束、≤ 60 s、只動閥 / RF / MFC、MFC 切換 ≤ {AldRecipe.MaxMfcPresets} 種），由 IPC 執行時展開 {expanded} 步超過 {MaxExpandedSteps}";
+            }
+        }
+        // 不在製程板區段內的步驟：IPC 計時，不能太短；RF 只能由製程板開
+        for (int i = 0; i < Steps.Count; i++)
+        {
+            var st = Steps[i];
+            if (st.Kind == StepKind.Ald) continue;
+            var l = LoopOf(i);
+            bool board = l is not null && IsBoardLoop(l);
+            if (board) continue;
+            string at = $"Step {i + 1} {st.Name}";
+            // 開 ALD 閥的脈衝要 ms 精度：IPC 計時只有約 0.2 s，太短的閥步驟一定要交給製程板
+            if (st.End == StepEnd.Time && st.TimeS > 0 && st.TimeS < MinIpcStepS && st.Valves != 0)
+                yield return $"{at}：開 ALD 閥 {st.TimeS:0.###} s 太短。小於 {MinIpcStepS:0} s 的閥步驟要放進重複區段，交給製程板用 ms 精度執行";
+            if (st.Rf1W > 0 || st.Rf2W > 0) yield return $"{at}：RF 只能在重複區段內（由製程板開關）";
+        }
+        if (ProcessType == ProcessMode.Peald && (AldSegments.Any(g => g.O3SetPct > 0) || Steps.Any(s => s.O3Pct > 0))) yield return "PEALD 配方不能設定 O3（要用 O3 請把製程類型改成 O3）";
+        if (ProcessType == ProcessMode.O3 && (AldSegments.Any(g => g.UsesRf) || Steps.Any(s => s.Rf1W > 0 || s.Rf2W > 0))) yield return "O3 配方不能有 RF 步驟（要用 RF 請把製程類型改成 PEALD）";
     }
 }
 
-/// <summary>步驟種類，同時就是結束條件。</summary>
+/// <summary>步驟怎麼結束（2026-12-17 通用步驟）。</summary>
+public enum StepEnd
+{
+    /// <summary>時間到（TimeS）。</summary>
+    Time,
+    /// <summary>PM 壓力到 TargetTorr（往下抽：≤；PressureRising：≥），TimeS = 逾時上限。</summary>
+    Pressure,
+    /// <summary>要求的加熱組都在容差內並維持穩定時間（Heat），TimeS = 逾時上限。</summary>
+    Temperature,
+}
+
+/// <summary>這一步的抽氣方式（閥的安全順序由流程引擎處理）。</summary>
+public enum PumpMode
+{
+    /// <summary>沿用上一步。</summary>
+    Hold,
+    /// <summary>Turbo 抽底壓：Dry pump 粗抽 → 到切換壓力 → Turbo → 開 GV，到 Pump.BaseTorr 結束（關氣）。</summary>
+    Base,
+    /// <summary>Dry pump 製程抽氣：關 GV（Turbo 隔離），開 Chamber 粗抽閥。</summary>
+    Process,
+    /// <summary>停止抽氣：關 GV、關 Chamber 粗抽閥（Turbo 維持）。</summary>
+    Stop,
+    /// <summary>回填：關氣、關 GV、停 Turbo、Vent 到 Vent.TargetTorr。</summary>
+    Vent,
+}
+
+/// <summary>重複區段：Step From~To（0 起算、含頭尾）重複 Count 次。</summary>
+public sealed record StepLoop(int From, int To, int Count)
+{
+    /// <summary>區段名稱（選填，例如「Al2O3」），顯示在進度與履歷。</summary>
+    public string Name { get; init; } = "";
+}
+
+/// <summary>
+/// 執行用的步驟種類（由通用步驟的設定推出來，存檔時自動填）：
+/// 抽氣模式 = 抽底壓 → PumpDown、回填 → Vent；結束條件 = 到溫度 → HeatCheck；製程板區段編出來的 → Ald；其他 → Gas（通用：設定抽氣 / 閥 / MFC，等時間或壓力）。
+/// </summary>
 public enum StepKind
 {
     /// <summary>抽真空：Dry pump → 粗抽 → Turbo → 開 GV，到 base pressure 結束。</summary>
@@ -101,7 +240,25 @@ public enum StepKind
 public sealed record ProcessStep
 {
     public string Name { get; init; } = "";
-    public StepKind Kind { get; init; }
+    /// <summary>執行用種類，由 <see cref="Normalized"/> 依下面的通用設定推出（舊檔第 4 版以前則反過來由種類補設定）。</summary>
+    public StepKind Kind { get; init; } = StepKind.Gas;
+    /// <summary>結束條件（通用步驟）。抽底壓 / 回填一律到壓力結束。</summary>
+    public StepEnd End { get; init; } = StepEnd.Time;
+    /// <summary>抽氣方式（通用步驟）。</summary>
+    public PumpMode Pumping { get; init; } = PumpMode.Hold;
+    /// <summary>End = Pressure 的目標壓力（Torr）。</summary>
+    public double? TargetTorr { get; init; }
+    /// <summary>End = Pressure 時等壓力「升到」目標（通氣充壓）；false = 抽到目標以下。</summary>
+    public bool PressureRising { get; init; }
+    /// <summary>ALD 閥 AV1~AV7（bit0 = AV1，0 = 全關）。製程板區段內由製程板開關，其他步驟由 IPC 直接設定。</summary>
+    public ushort Valves { get; init; }
+    /// <summary>ALD VALVE PURGE（MFC 匯流 → ALD 閥組）。製程板區段執行時一律自動開。</summary>
+    public bool Purge { get; init; }
+    /// <summary>RF1 / RF2 功率 W（0 = 關），只能在製程板區段內。</summary>
+    public double Rf1W { get; init; }
+    public double Rf2W { get; init; }
+    /// <summary>O3 產生器 %（null = 沿用），只能放在重複區段第一步或區段外。</summary>
+    public double? O3Pct { get; init; }
     /// <summary>通氣：這步的時間。抽真空 / 確認溫度 / 回填：最大時間（逾時就失敗）。ALD：最大時間，0 = 自動（預估 ×1.2 + 30 s）。</summary>
     public double TimeS { get; init; }
     /// <summary>這步開始時設定的 MFC（config 單位）。null 或某通道 null = 沿用上一步。只有通氣、ALD 用。</summary>
@@ -111,33 +268,61 @@ public sealed record ProcessStep
     public AldRecipe? Ald { get; init; }
     public VentParams? Vent { get; init; }
 
-    [JsonIgnore] public bool UsesMfc => Kind is StepKind.Gas or StepKind.Ald;
+    [JsonIgnore] public bool UsesMfc => Kind is StepKind.Gas or StepKind.HeatCheck or StepKind.Ald;
+
+    /// <summary>能不能放進製程板區段：依時間結束、0.001–60 s、不改抽氣、不確認溫度。</summary>
+    [JsonIgnore] public bool IsFastCapable => Ald is null && End == StepEnd.Time && Pumping == PumpMode.Hold
+        && TimeS >= 0.001 && TimeS <= 60 && Valves <= 0x7F;
+
+    /// <summary>依通用設定填好執行用種類與對應的參數（存檔、讀檔、執行前都會做）。</summary>
+    public ProcessStep Normalized()
+    {
+        if (Ald is not null) return this with { Kind = StepKind.Ald };
+        if (Pumping == PumpMode.Base) return this with { Kind = StepKind.PumpDown, End = StepEnd.Pressure, Pump = Pump ?? new PumpParams() };
+        if (Pumping == PumpMode.Vent) return this with { Kind = StepKind.Vent, End = StepEnd.Pressure, Vent = Vent ?? new VentParams() };
+        if (End == StepEnd.Temperature) return this with { Kind = StepKind.HeatCheck, Heat = Heat ?? new HeatParams() };
+        return this with { Kind = StepKind.Gas };
+    }
+
+    /// <summary>第 4 版以前的檔（只有種類）：由種類補上通用設定。</summary>
+    public ProcessStep FromLegacyKind() => Kind switch
+    {
+        StepKind.PumpDown => this with { Pumping = PumpMode.Base, End = StepEnd.Pressure },
+        StepKind.Vent => this with { Pumping = PumpMode.Vent, End = StepEnd.Pressure },
+        StepKind.HeatCheck => this with { End = StepEnd.Temperature },
+        _ => this with { End = StepEnd.Time },
+    };
 
     public static ProcessStep NewPumpDown(PumpParams? p = null, double timeoutS = 1800, string name = "抽真空")
-        => new() { Name = name, Kind = StepKind.PumpDown, TimeS = timeoutS, Pump = p ?? new PumpParams() };
+        => new() { Name = name, Kind = StepKind.PumpDown, Pumping = PumpMode.Base, End = StepEnd.Pressure, TimeS = timeoutS, Pump = p ?? new PumpParams() };
     public static ProcessStep NewHeatCheck(double[] sp, double tol = 3, double settleS = 60, double timeoutS = 3600, string name = "確認溫度")
-        => new() { Name = name, Kind = StepKind.HeatCheck, TimeS = timeoutS, Heat = new HeatParams { HeaterSpDegC = sp, ToleranceC = tol, SettleS = settleS } };
+        => new() { Name = name, Kind = StepKind.HeatCheck, End = StepEnd.Temperature, TimeS = timeoutS, Heat = new HeatParams { HeaterSpDegC = sp, ToleranceC = tol, SettleS = settleS } };
     public static ProcessStep NewGas(double?[]? mfc, double timeS, string name = "通氣")
         => new() { Name = name, Kind = StepKind.Gas, TimeS = timeS, Mfc = mfc };
     public static ProcessStep NewAld(AldRecipe ald, double?[]? mfc = null, string? name = null)
         => new() { Name = name ?? ald.Name, Kind = StepKind.Ald, Ald = ald, Mfc = mfc };
     public static ProcessStep NewVent(VentParams? p = null, double timeoutS = 600, string name = "回填")
-        => new() { Name = name, Kind = StepKind.Vent, TimeS = timeoutS, Vent = p ?? new VentParams() };
+        => new() { Name = name, Kind = StepKind.Vent, Pumping = PumpMode.Vent, End = StepEnd.Pressure, TimeS = timeoutS, Vent = p ?? new VentParams() };
+    /// <summary>空白通用步驟（全部沿用 / 關，時間 10 s）。</summary>
+    public static ProcessStep NewBlank(string name = "Step", double timeS = 10)
+        => new() { Name = name, Kind = StepKind.Gas, TimeS = timeS };
 
     /// <summary>預估時間（秒）；抽真空 / 等溫度 / 回填看實際狀況，回傳 null。</summary>
     [JsonIgnore]
     public double? EstimatedS => Kind switch
     {
-        StepKind.Gas => TimeS,
+        StepKind.Gas when End == StepEnd.Time => TimeS,
         StepKind.Ald => Ald?.TotalSeconds,
         _ => null,
     };
 
     public IEnumerable<string> Validate()
     {
+        if (O3Pct is < 0 or > 100) yield return "O3 需在 0–100 %";
+        if (Rf1W < 0 || Rf2W < 0) yield return "RF 功率不能是負數";
         if (Mfc is { } m)
         {
-            if (!UsesMfc && m.Any(v => v is not null)) yield return "這種步驟不能設定 MFC";
+            if (!UsesMfc && m.Any(v => v is > 0)) yield return "抽底壓 / 回填會自動關氣，不能設定 MFC";
             if (m.Length != 8) yield return "MFC 需 8 組";
             else if (m.Any(v => v is < 0)) yield return "MFC 不能是負數";
         }
@@ -157,7 +342,13 @@ public sealed record ProcessStep
                 if (TimeS is <= 0 or > 36000) yield return "最大時間需在 0–36000 s";
                 break;
             case StepKind.Gas:
-                if (TimeS is < 0 or > 36000) yield return "時間需在 0–36000 s";
+                if (End == StepEnd.Pressure)
+                {
+                    if (!(TargetTorr > 0)) yield return "到壓力結束要填目標壓力（> 0 Torr）";
+                    if (TimeS is <= 0 or > 36000) yield return "逾時上限需在 0–36000 s";
+                }
+                else if (TimeS is < 0 or > 36000) yield return "時間需在 0–36000 s";
+                if (Valves > 0x7F) yield return "閥超出 AV1–AV7";
                 break;
             case StepKind.Ald:
                 if (Ald is not { } a) { yield return "缺少 ALD 子步驟"; break; }

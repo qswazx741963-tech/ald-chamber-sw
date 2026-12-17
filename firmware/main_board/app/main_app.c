@@ -131,6 +131,69 @@ static void ll_gauge_override(il_inputs_t *in, uint32_t now)
     in->ll_pres_suspect = false;
 }
 
+/* ---------------------------------------------------------------- 防 Turbo 回壓（2026-12-17 使用者定案：保製程、犧牲 Turbo）
+ * 前級壓力計假設裝在前級閥之後、跟 Chamber 粗抽共用的管路上（Turbo 隔離時仍量得到管路壓力）。
+ * Turbo 到速後：
+ *  - GV 關（製程用 Dry pump 抽）且前級 > IL_FL_WARN_MTORR 持續 IL_FL_DEBOUNCE_MS → HIGH：關 Turbo 前級閥隔離 Turbo，
+ *    Chamber 粗抽照開、製程繼續；前級降回警告值 80 % 以下自動恢復。隔離超過 IL_FORELINE_OFF_MAX_S → TRIP（停 Turbo）。
+ *  - GV 開（Turbo 在抽腔體）且前級 > IL_FL_MAX_MTORR 持續 IL_FL_DEBOUNCE_MS → TRIP：關 GV、停 Turbo。
+ *    GV 開時介於警告與上限之間 = HIGH 只警告（GV 開著時關前級閥反而更糟）。
+ *  - 壓力計故障 / 超出量程 / 離線 = 壓力很高。
+ * TRIP 鎖住到 IPC 把 TURBO_ON 命令清掉且前級回到警告值以下。 */
+static uint16_t s_fl_state;
+static uint32_t s_fl_warn_since, s_fl_max_since, s_fl_iso_since;
+static bool s_fl_warn_on, s_fl_max_on;
+
+static uint16_t fl_update(uint32_t now)
+{
+    const uint16_t *hr0 = hr_slot(0);
+    uint16_t *ir0 = ir_slot(0);
+    const uint16_t *vac = ir_slot(VAC_DEFAULT_SLOT);
+    gauge_status_t st;
+    uint16_t model = hr0[MAIN_HR_FL_GAUGE_MODEL];
+    int32_t p = read_gauge_mtorr(model, hr0[MAIN_HR_FL_GAUGE_AI_ADDR], reg_get_i32(&hr0[MAIN_HR_FL_GAUGE_FS_MTORR]), now, &st);
+    reg_put_i32(&ir0[MAIN_IR_FL_PRES_MTORR], p);
+    ir0[MAIN_IR_FL_GAUGE_STATUS] = (uint16_t)st;
+
+    int32_t warn = hr0[MAIN_HR_IL_FL_WARN_MTORR], max = hr0[MAIN_HR_IL_FL_MAX_MTORR];
+    uint32_t deb = hr0[MAIN_HR_IL_FL_DEBOUNCE_MS] <= MAIN_HR_IL_FL_DEBOUNCE_MS_MAX_RAW ? hr0[MAIN_HR_IL_FL_DEBOUNCE_MS] : 2000u;
+    uint16_t iso_s = hr0[MAIN_HR_IL_FORELINE_OFF_MAX_S];
+    if (iso_s < MAIN_HR_IL_FORELINE_OFF_MAX_S_MIN_RAW || iso_s > MAIN_HR_IL_FORELINE_OFF_MAX_S_MAX_RAW) iso_s = 60;
+    bool turbo_out = vac[VAC_IR_DO_FB] & (1u << VAC_IR_DO_FB_BIT_TURBO_ON);
+    bool turbo_req = hr_slot(VAC_DEFAULT_SLOT)[VAC_HR_DO_CMD] & (1u << VAC_HR_DO_CMD_BIT_TURBO_ON);
+    bool gv_closed = vac[VAC_IR_DI] & (1u << VAC_IR_DI_BIT_TURBO_GV_CLOSED);
+    bool bad = model != GAUGE_NONE && (st == GAUGE_FAULT || st == GAUGE_OVER_RANGE || st == GAUGE_OFFLINE || p == INT32_MAX);
+    bool at_speed = vac[VAC_IR_DI] & (1u << VAC_IR_DI_BIT_TURBO_AT_SPEED);
+    /* 只在 Turbo 到速後才判斷：起轉時前級本來就還在從大氣往下抽，由 Turbo 控制器自己保護 */
+    bool check = model != GAUGE_NONE && turbo_out && at_speed;
+
+    bool over_warn = check && warn > 0 && (bad || p > warn);
+    bool over_max  = check && max > 0 && (bad || p > max);
+    if (over_warn) { if (!s_fl_warn_on) { s_fl_warn_on = true; s_fl_warn_since = now; } } else s_fl_warn_on = false;
+    if (over_max)  { if (!s_fl_max_on)  { s_fl_max_on = true;  s_fl_max_since = now; } }  else s_fl_max_on = false;
+    bool warn_hit = s_fl_warn_on && now - s_fl_warn_since >= deb;
+    bool max_hit  = s_fl_max_on && now - s_fl_max_since >= deb;
+    bool low = warn <= 0 || (!bad && p != INT32_MAX && p <= warn - warn / 5);
+
+    switch (s_fl_state) {
+    case MAIN_IR_FL_STATE_TRIP:
+        if (!turbo_req && (warn <= 0 || (!bad && p != INT32_MAX && p <= warn))) s_fl_state = MAIN_IR_FL_STATE_NORMAL;
+        break;
+    case MAIN_IR_FL_STATE_HIGH:
+        if (!gv_closed && max_hit) { s_fl_state = MAIN_IR_FL_STATE_TRIP; break; }
+        if (gv_closed && now - s_fl_iso_since >= (uint32_t)iso_s * 1000u) { s_fl_state = MAIN_IR_FL_STATE_TRIP; break; }
+        if (!turbo_out || low) s_fl_state = MAIN_IR_FL_STATE_NORMAL;   /* 隔離中降速也不放開，等壓力降回來 */
+        break;
+    default:
+        if (!gv_closed && max_hit) s_fl_state = MAIN_IR_FL_STATE_TRIP;
+        else if (warn_hit) { s_fl_state = MAIN_IR_FL_STATE_HIGH; s_fl_iso_since = now; }
+        break;
+    }
+    if (s_fl_state != MAIN_IR_FL_STATE_HIGH || !gv_closed) s_fl_iso_since = now;   /* 隔離計時只算 GV 關著的期間 */
+    ir0[MAIN_IR_FL_STATE] = s_fl_state;
+    return s_fl_state;
+}
+
 static void build_inputs(il_inputs_t *in, uint32_t now)
 {
     memset(in, 0, sizeof *in);
@@ -175,6 +238,8 @@ static void build_inputs(il_inputs_t *in, uint32_t now)
     in->sv_dp_max_mtorr = dp;
     in->ll_z_enabled = hr0[MAIN_HR_IL_LL_Z_ENABLE] != MAIN_HR_IL_LL_Z_ENABLE_DISABLED;
     in->arm_safe_pos = reg_get_i32(&hr0[MAIN_HR_IL_ARM_SAFE_POS]);
+    in->fl_state = fl_update(now);
+    in->gv_max_mtorr = hr0[MAIN_HR_IL_GV_MAX_MTORR] <= MAIN_HR_IL_GV_MAX_MTORR_MAX_RAW ? hr0[MAIN_HR_IL_GV_MAX_MTORR] : 1000;
 }
 
 static void record_deny(uint32_t deny, il_action_t act)
@@ -251,6 +316,20 @@ static void filter_hr(uint8_t slot, const il_inputs_t *in, uint8_t react)
         } else s_vac_denied &= (uint8_t)~2u;
         if (react & IL_REACT_FORELINE_OFF)
             s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~((1u << VAC_HR_DO_CMD_BIT_TURBO_ROUGH) | crough);
+        /* MON-06：製程中前級壓力高 → 關 Turbo 前級閥隔離 Turbo（Chamber 粗抽照開，製程繼續） */
+        uint16_t tr = 1u << VAC_HR_DO_CMD_BIT_TURBO_ROUGH;
+        if ((react & IL_REACT_FL_ISOLATE) && (s_hr_out[VAC_HR_DO_CMD] & tr)) {
+            if (!(s_vac_denied & 8u)) record_deny(IL_DENY2(FORELINE_HIGH), IL_ACT_PM_TURBO_GV_OPEN);
+            s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~tr;
+            s_vac_denied |= 8u;
+        } else s_vac_denied &= (uint8_t)~8u;
+        /* MON-07：跳脫 → 停 Turbo（GV 已由上面的 il_check 擋掉） */
+        uint16_t ton = 1u << VAC_HR_DO_CMD_BIT_TURBO_ON;
+        if ((react & IL_REACT_FL_TRIP) && (s_hr_out[VAC_HR_DO_CMD] & ton)) {
+            if (!(s_vac_denied & 4u)) record_deny(IL_DENY2(FORELINE_TRIP), IL_ACT_PM_TURBO_GV_OPEN);
+            s_hr_out[VAC_HR_DO_CMD] &= (uint16_t)~ton;
+            s_vac_denied |= 4u;
+        } else s_vac_denied &= (uint8_t)~4u;
     } else if (slot == MOT_DEFAULT_SLOT) {
         /* PM-04 / MON-04：Heater module（軸 0） */
         uint16_t *hc = &s_hr_out[MOT_HR_AXIS_CMD + 0];

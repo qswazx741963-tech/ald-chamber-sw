@@ -79,9 +79,13 @@ static void vacuum_step(float dt)
     if (o[VAC_HR_DO_CMD_BIT_DRYPUMP_ON] && !w->knobs.drypump_alarm) w->drypump_t += dt; else w->drypump_t = 0;
     bool dry = w->drypump_t >= 2.0f;
 
-    /* 前級（foreline）：Turbo rough 開 + dry pump → 抽到 0.02 Torr；否則慢慢漏回大氣 */
-    if (o[VAC_HR_DO_CMD_BIT_TURBO_ROUGH] && dry) w->foreline_torr += (0.02f - w->foreline_torr) * fminf(1.0f, dt / 3.0f);
-    else w->foreline_torr = approach(w->foreline_torr, 760.0f, 0.5f, dt);
+    /* 前級（foreline，壓力計在前級閥後、跟 Chamber 粗抽共用的管路）：dry pump 運轉 → 抽到 0.02 Torr
+     * + Chamber 粗抽開著時帶進來的腔體氣體（約腔體壓力的一半）+ 故障注入；dry pump 停 → 慢慢漏回大氣 */
+    if (dry) {
+        float target = 0.02f + w->knobs.foreline_load_torr;
+        if (o[VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH] && 0.5f * w->pm_torr > target) target = 0.5f * w->pm_torr;
+        w->foreline_torr += (target - w->foreline_torr) * fminf(1.0f, dt / 3.0f);
+    } else w->foreline_torr = approach(w->foreline_torr, 760.0f, 0.5f, dt);
 
     /* Turbo：運轉需要 dry pump 且前級 < 5 Torr，20 s 到全速；停機 2 %/s 降速 */
     bool spin = o[VAC_HR_DO_CMD_BIT_TURBO_ON] && dry && w->foreline_torr < 5.0f && !w->knobs.turbo_alarm;

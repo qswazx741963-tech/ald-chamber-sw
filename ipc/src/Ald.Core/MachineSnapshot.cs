@@ -34,6 +34,8 @@ public sealed record MachineSnapshot
     public double ManometerTorr { get; init; } = double.NaN;
     public double IonGaugeTorr { get; init; } = double.NaN;
     public double ForelineTorr { get; init; } = double.NaN;
+    /// <summary>主控板防 Turbo 回壓狀態（0 正常、1 前級高 / Turbo 隔離、2 跳脫）。</summary>
+    public int ForelineState { get; init; }
     public VacuumOutputs VacuumOutputs { get; init; }          // 真空板 DO 實際輸出
     public VacuumOutputs VacuumBlocked { get; init; }          // 有命令但被板內互鎖擋下
     public bool TurboGateOpened { get; init; }

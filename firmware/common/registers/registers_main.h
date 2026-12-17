@@ -7,7 +7,7 @@
 #define MAIN_BOARD_TYPE   0u
 
 /* ---- Input Register (FC04)（區內位址；共用表頭見 COM_IR_*） */
-#define MAIN_IR_SIZE 127u
+#define MAIN_IR_SIZE 132u
 #define MAIN_IR_DI                                   10u  /* u16 */
 #define MAIN_IR_DI_BIT_SAFE_LINE_OK                  0u
 #define MAIN_IR_DI_BIT_EMO_OK                        1u
@@ -46,6 +46,9 @@
 #define MAIN_IR_IL_DENY2_BIT_LL_ROUGHING             3u
 #define MAIN_IR_IL_DENY2_BIT_PM_ROUGHING             4u
 #define MAIN_IR_IL_DENY2_BIT_FORELINE_TIMEOUT        5u
+#define MAIN_IR_IL_DENY2_BIT_FORELINE_HIGH           6u
+#define MAIN_IR_IL_DENY2_BIT_FORELINE_TRIP           7u
+#define MAIN_IR_IL_DENY2_BIT_PM_PRES_HIGH            8u
 #define MAIN_IR_DO_OUT                               16u  /* u16 */
 #define MAIN_IR_DO_OUT_BIT_BUZZER                    0u
 #define MAIN_IR_DO_OUT_BIT_TOWER_RED                 1u
@@ -110,9 +113,21 @@
 #define MAIN_IR_LL_GAUGE_STATUS_FAULT                3u
 #define MAIN_IR_LL_GAUGE_STATUS_OFFLINE              4u
 #define MAIN_IR_LL_GAUGE_STATUS_NOT_CONFIGURED       5u
+#define MAIN_IR_FL_PRES_MTORR                        128u  /* i32 [mTorr] */
+#define MAIN_IR_FL_GAUGE_STATUS                      130u  /* u16 */
+#define MAIN_IR_FL_GAUGE_STATUS_OK                   0u
+#define MAIN_IR_FL_GAUGE_STATUS_UNDER_RANGE          1u
+#define MAIN_IR_FL_GAUGE_STATUS_OVER_RANGE           2u
+#define MAIN_IR_FL_GAUGE_STATUS_FAULT                3u
+#define MAIN_IR_FL_GAUGE_STATUS_OFFLINE              4u
+#define MAIN_IR_FL_GAUGE_STATUS_NOT_CONFIGURED       5u
+#define MAIN_IR_FL_STATE                             131u  /* u16 */
+#define MAIN_IR_FL_STATE_NORMAL                      0u
+#define MAIN_IR_FL_STATE_HIGH                        1u
+#define MAIN_IR_FL_STATE_TRIP                        2u
 
 /* ---- Holding Register (FC03/FC06/FC16)（區內位址；共用表頭見 COM_HR_*） */
-#define MAIN_HR_SIZE 169u
+#define MAIN_HR_SIZE 178u
 #define MAIN_HR_DO_CMD                               10u  /* u16 */
 #define MAIN_HR_DO_CMD_BIT_BUZZER                    0u
 #define MAIN_HR_DO_CMD_BIT_TOWER_RED                 1u
@@ -204,3 +219,24 @@
 #define MAIN_HR_LL_GAUGE_MODEL_WRG200_Q              5u
 #define MAIN_HR_LL_GAUGE_AI_ADDR                     166u  /* u16 */
 #define MAIN_HR_LL_GAUGE_FS_MTORR                    167u  /* i32 [mTorr] */
+#define MAIN_HR_FL_GAUGE_MODEL                       170u  /* u16 */
+#define MAIN_HR_FL_GAUGE_MODEL_NONE                  0u
+#define MAIN_HR_FL_GAUGE_MODEL_LINEAR                1u
+#define MAIN_HR_FL_GAUGE_MODEL_APGX_H                2u
+#define MAIN_HR_FL_GAUGE_MODEL_WRG200_X              3u
+#define MAIN_HR_FL_GAUGE_MODEL_WRG200_G              4u
+#define MAIN_HR_FL_GAUGE_MODEL_WRG200_Q              5u
+#define MAIN_HR_FL_GAUGE_AI_ADDR                     171u  /* u16 */
+#define MAIN_HR_FL_GAUGE_FS_MTORR                    172u  /* i32 [mTorr] */
+#define MAIN_HR_IL_FL_WARN_MTORR                     174u  /* u16 [mTorr] */
+#define MAIN_HR_IL_FL_WARN_MTORR_MIN_RAW             0
+#define MAIN_HR_IL_FL_WARN_MTORR_MAX_RAW             60000
+#define MAIN_HR_IL_FL_MAX_MTORR                      175u  /* u16 [mTorr] */
+#define MAIN_HR_IL_FL_MAX_MTORR_MIN_RAW              0
+#define MAIN_HR_IL_FL_MAX_MTORR_MAX_RAW              60000
+#define MAIN_HR_IL_FL_DEBOUNCE_MS                    176u  /* u16 [ms] */
+#define MAIN_HR_IL_FL_DEBOUNCE_MS_MIN_RAW            0
+#define MAIN_HR_IL_FL_DEBOUNCE_MS_MAX_RAW            10000
+#define MAIN_HR_IL_GV_MAX_MTORR                      177u  /* u16 [mTorr] */
+#define MAIN_HR_IL_GV_MAX_MTORR_MIN_RAW              0
+#define MAIN_HR_IL_GV_MAX_MTORR_MAX_RAW              60000

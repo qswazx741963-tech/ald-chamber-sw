@@ -56,6 +56,7 @@ public sealed class AutoRunJob
     public async Task<SequencerState> RunAsync(ProcessRecipe r, CancellationToken ct = default)
     {
         if (State == SequencerState.Running) throw new InvalidOperationException("自動跑片執行中");
+        r = r.Compile();   // 重複區段先編好，後面切段 / 索引都以編好的配方為準
         var pre = Precheck(r, _m.Snapshot, _map).ToList();
         if (pre.Count > 0) { Report(SequencerState.Failed, "檢查", "", string.Join("；", pre)); return State; }
 

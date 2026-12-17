@@ -23,6 +23,7 @@ typedef struct {
     bool  tc_broken[16];          /* 熱電偶斷線 */
     bool  ll_gauge_broken;        /* SLK 壓力計斷線（讀成 -1） */
     float pm_leak_torr_l_s;       /* PM 漏氣量（Torr·L/s），預設 1e-5 */
+    float foreline_load_torr;     /* 共用前級管額外壓力（模擬製程氣量大 / Dry pump 抽不動），預設 0 */
 } vm_knobs_t;
 
 /* 物理狀態（給測試 / 除錯看） */

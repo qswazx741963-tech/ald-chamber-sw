@@ -1,15 +1,22 @@
 {
-  "schemaVersion": 4,
-  "_comment": "範例製程配方（ProcessRecipe）。ALD 閥對應管路待確認（V1=前驅物 A？V2=Purge？V3=前驅物 B？）。heaterSpDegC / mfc 為 0 的通道不用。",
+  "schemaVersion": 5,
+  "_comment": "範例製程配方（ProcessRecipe）。ALD 閥對應管路待確認（V1=前驅物 A？V2=Purge？V3=前驅物 B？）。heaterSpDegC / mfc 為 0 的通道不用。（2026-12-17 轉成第 5 版：ALD 改成一般步驟 + 重複區段）",
   "name": "Example Al2O3",
-  "processType": "Peald",
   "description": "",
   "revision": 0,
   "modifiedBy": "",
+  "processType": "Peald",
   "steps": [
     {
       "name": "抽真空",
       "kind": "pumpDown",
+      "end": "pressure",
+      "pumping": "base",
+      "pressureRising": false,
+      "valves": 0,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
       "timeS": 1800,
       "pump": {
         "baseTorr": 0.005,
@@ -20,6 +27,13 @@
     {
       "name": "確認溫度",
       "kind": "heatCheck",
+      "end": "temperature",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 0,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
       "timeS": 3600,
       "heat": {
         "heaterSpDegC": [
@@ -47,6 +61,13 @@
     {
       "name": "通氣穩定",
       "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 0,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
       "timeS": 10,
       "mfc": [
         0,
@@ -60,44 +81,60 @@
       ]
     },
     {
-      "name": "Al2O3",
-      "kind": "ald",
-      "timeS": 0,
-      "ald": {
-        "name": "Al2O3",
-        "cycles": 100,
-        "steps": [
-          {
-            "label": "Precursor A pulse",
-            "valveMask": 1,
-            "durationMs": 20,
-            "rf1W": 0,
-            "rf2W": 0
-          },
-          {
-            "label": "Purge",
-            "valveMask": 2,
-            "durationMs": 5000,
-            "rf1W": 0,
-            "rf2W": 0
-          },
-          {
-            "label": "Precursor B pulse",
-            "valveMask": 4,
-            "durationMs": 20,
-            "rf1W": 0,
-            "rf2W": 0
-          },
-          {
-            "label": "Purge",
-            "valveMask": 2,
-            "durationMs": 5000,
-            "rf1W": 0,
-            "rf2W": 0
-          }
-        ],
-        "o3SetPct": 0
-      }
+      "name": "Precursor A pulse",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 1,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.02
+    },
+    {
+      "name": "Purge",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 2,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 5
+    },
+    {
+      "name": "Precursor B pulse",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 4,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 0.02
+    },
+    {
+      "name": "Purge",
+      "kind": "gas",
+      "end": "time",
+      "pumping": "hold",
+      "pressureRising": false,
+      "valves": 2,
+      "purge": false,
+      "rf1W": 0,
+      "rf2W": 0,
+      "timeS": 5
+    }
+  ],
+  "loops": [
+    {
+      "from": 3,
+      "to": 6,
+      "count": 100,
+      "name": "Al2O3"
     }
   ]
 }

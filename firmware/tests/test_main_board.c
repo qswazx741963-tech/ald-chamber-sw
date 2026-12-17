@@ -369,6 +369,27 @@ static void test_il_shared_pump(void)
     CHECK_EQ(il_check(IL_ACT_LL_PUMP, &in), 0);
 }
 
+/* 防 Turbo 回壓（2026-12-17）：PM-11 開 GV 條件、MON-06 前級高關 Chamber 粗抽、MON-07 跳脫停 Turbo */
+static void test_il_foreline_backpressure(void)
+{
+    il_inputs_t in = ready();
+    in.gv_max_mtorr = 1000; in.pm_pres_mtorr = 500;
+    CHECK_EQ(il_check(IL_ACT_PM_TURBO_GV_OPEN, &in), 0);
+    in.pm_pres_mtorr = 1500;                     CHECK_EQ(il_check(IL_ACT_PM_TURBO_GV_OPEN, &in), IL_DENY2(PM_PRES_HIGH));
+    in.gv_max_mtorr = 0;                         CHECK_EQ(il_check(IL_ACT_PM_TURBO_GV_OPEN, &in), 0);   /* 0 = 不檢查 */
+    /* 製程中（GV 關）前級高：隔離 Turbo，Chamber 粗抽照開（保製程） */
+    in = ready(); in.fl_state = MAIN_IR_FL_STATE_HIGH; in.pm_turbo_gv_closed = true;
+    CHECK_EQ(il_check(IL_ACT_PM_TURBO_GV_OPEN, &in), IL_DENY2(FORELINE_HIGH));
+    CHECK_EQ(il_check(IL_ACT_PM_CHAMBER_ROUGH, &in), 0);
+    CHECK(il_monitor(&in) & IL_REACT_FL_ISOLATE);
+    CHECK_EQ(il_monitor(&in) & IL_REACT_FL_TRIP, 0);
+    in.pm_turbo_gv_closed = false;               CHECK_EQ(il_monitor(&in) & IL_REACT_FL_ISOLATE, 0);   /* GV 開著只警告 */
+    in.fl_state = MAIN_IR_FL_STATE_TRIP;
+    CHECK_EQ(il_check(IL_ACT_PM_TURBO_GV_OPEN, &in), IL_DENY2(FORELINE_TRIP));
+    CHECK_EQ(il_check(IL_ACT_PM_CHAMBER_ROUGH, &in), 0);
+    CHECK(il_monitor(&in) & IL_REACT_FL_TRIP);
+}
+
 static void test_gateway_shared_pump(void)
 {
     fake_reset();
@@ -556,6 +577,7 @@ int main(void)
     RUN(test_il_pump_vent);
     RUN(test_il_pm_side);
     RUN(test_il_pm_motion_and_gv);
+    RUN(test_il_foreline_backpressure);
     RUN(test_slk_parse);
     RUN(test_slk_rx_and_cmd);
     RUN(test_gateway);

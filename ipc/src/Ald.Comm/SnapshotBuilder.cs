@@ -54,6 +54,7 @@ public static class SnapshotBuilder
             Tower = (TowerLamp)m[MainBoard.Input.DoOut],
             ChamberPressureTorr = pm == Unknown32 ? double.NaN : pm / 1000.0,
             ChamberGaugeStatus = gst,
+            ForelineState = m[MainBoard.Input.FlState],
             RfOn = false,   // TODO 鎧泰 RF 協議確認後改讀 RF 實際狀態，同時設 RfStatusKnown = true
         };
     }

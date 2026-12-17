@@ -44,6 +44,8 @@ public sealed class ProcessSequencer
     {
         if (State == SequencerState.Running) throw new InvalidOperationException("流程執行中");
         var errors = r.Validate().ToList();
+        r = r.Compile();   // 重複區段：製程板區段 → ALD 步驟、IPC 區段展開（步驟索引以編好的為準）
+        r = r with { Steps = r.Steps.Select(x => x.Normalized()).ToList() };
         if (errors.Count > 0) { Report(SequencerState.Failed, "檢查配方", string.Join("；", errors)); return State; }
 
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -68,7 +70,7 @@ public sealed class ProcessSequencer
                 for (int i = 0; i < first; i++)
                 {
                     var st0 = r.Steps[i];
-                    if (st0.Kind == StepKind.Vent) { Array.Clear(mfc); continue; }
+                    if (st0.Kind is StepKind.Vent or StepKind.PumpDown) { Array.Clear(mfc); continue; }
                     if (st0.Mfc is { } m0) for (int k = 0; k < 8 && k < m0.Length; k++) if (m0[k] is { } v0) mfc[k] = v0;
                     if (st0.Kind == StepKind.Ald && st0.Ald is { } a1) mfc = a1.MfcAfter(mfc);
                 }
@@ -82,12 +84,23 @@ public sealed class ProcessSequencer
                 Mark(new RunPosition(i, st.Name, st.Kind, done0, st.Ald?.Cycles ?? 0));
                 switch (st.Kind)
                 {
-                    case StepKind.PumpDown: await PumpDownAsync(st, at, token); break;
-                    case StepKind.HeatCheck: await HeatAsync(st, at, token); break;
+                    case StepKind.PumpDown:
+                        GasOff(mfc, opened);
+                        await PumpDownAsync(st, at, token);
+                        break;
+                    case StepKind.HeatCheck:
+                        await ApplyPumpingAsync(st, at, token);
+                        ApplyValves(st);
+                        ApplyMfc(r, st, mfc, opened);
+                        await HeatAsync(st, at, token);
+                        break;
                     case StepKind.Gas:
                         SetStep(at);
+                        await ApplyPumpingAsync(st, at, token);
+                        ApplyValves(st);
                         ApplyMfc(r, st, mfc, opened);
-                        await DelayAsync(st.TimeS, token);
+                        if (st.End == StepEnd.Pressure) await PressureAsync(st, at, token);
+                        else await DelayAsync(st.TimeS, token);
                         break;
                     case StepKind.Ald:
                         ApplyMfc(r, st, mfc, opened);
@@ -150,6 +163,48 @@ public sealed class ProcessSequencer
         await WaitAsync(s => s.TurboGateOpened, 30, "Turbo gate valve 沒有打開（互鎖擋下？）", ct);
         await WaitAsync(s => s.ChamberPressureTorr < p.BaseTorr, timeout,
             $"沒有抽到 base pressure {p.BaseTorr:G3} Torr", ct);
+    }
+
+    /// <summary>
+    /// 通用步驟的抽氣模式：製程抽氣 = 關 GV（Turbo 保持轉速、前級閥維持，2026-12-17 使用者定案）再開 Chamber 粗抽閥，
+    /// 用 Dry pump 直接抽腔體；停止 = 關 GV 與粗抽閥。沿用 = 不動。
+    /// </summary>
+    private async Task ApplyPumpingAsync(ProcessStep st, string at, CancellationToken ct)
+    {
+        switch (st.Pumping)
+        {
+            case PumpMode.Process:
+                if ((_m.VacuumCommand & VacuumOutputs.ChamberRough) != 0 && (_m.VacuumCommand & VacuumOutputs.TurboGv) == 0) return;
+                SetStep($"{at}：切 Dry pump 製程抽氣");
+                Require(_m.Snapshot.SlitClosed, "Slit valve 未關");
+                Vac(VacuumOutputs.DryPumpOn, on: true);
+                Vac(VacuumOutputs.ChamberVent, on: false);
+                await WaitAsync(s => s.DryPumpRunning, 60, "Dry pump 沒有啟動", ct);
+                Vac(VacuumOutputs.TurboGv, on: false);
+                await WaitAsync(s => s.TurboGateClosed, 30, "Turbo gate valve 沒有關", ct);
+                Vac(VacuumOutputs.ChamberRough, on: true);
+                SetStep(at);
+                break;
+            case PumpMode.Stop:
+                Vac(VacuumOutputs.TurboGv | VacuumOutputs.ChamberRough, on: false);
+                await WaitAsync(s => s.TurboGateClosed, 30, "Turbo gate valve 沒有關", ct);
+                break;
+        }
+    }
+
+    /// <summary>非製程板區段的步驟：ALD 閥與 ALD VALVE PURGE 由 IPC 直接設定（空白 = 關）。</summary>
+    private void ApplyValves(ProcessStep st)
+    {
+        _m.SetAldValves(st.Valves);
+        _m.SetAldPurge(st.Purge);
+    }
+
+    private async Task PressureAsync(ProcessStep st, string at, CancellationToken ct)
+    {
+        double target = st.TargetTorr ?? 0;
+        SetStep($"{at}：等壓力{(st.PressureRising ? "升到" : "降到")} {target:G3} Torr");
+        await WaitAsync(s => st.PressureRising ? s.ChamberPressureTorr >= target : s.ChamberPressureTorr <= target,
+            st.TimeS, $"{at}：{st.TimeS:0} s 內壓力沒有{(st.PressureRising ? "升到" : "降到")} {target:G3} Torr", ct);
     }
 
     private async Task HeatAsync(ProcessStep st, string at, CancellationToken ct)

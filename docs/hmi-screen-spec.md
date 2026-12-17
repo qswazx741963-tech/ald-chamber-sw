@@ -403,35 +403,37 @@ ONLINE 時送 / 取片按鈕變灰，改從總覽 Sequence 執行。
 
 ### 4.6 Recipe
 
-Recipe 頁只負責編輯、檢查、存檔，執行一律從總覽 Sequence。版面參考使用者給的配方表：每個 Step 一欄橫向並排，參數一列一列直排，左欄與表頭固定。
+Recipe 頁只負責編輯、檢查、存檔，執行一律從主頁 Sequence。2026-12-17 改版（配方格式 v5）：**每個 Step 都是通用步驟，所有參數自由設定，不綁步驟類型**；ALD cycle 用「重複區段」表示。每個 Step 一欄橫向並排，參數直排，左欄與表頭固定。
 
-**上方工具列**
+**版面**
 
-| 元件 | 說明 |
+| 區塊 | 內容 |
 | --- | --- |
-| 選擇配方檔 | 下拉，列配方資料夾的 .json；有未存檔修改時先問是否放棄 |
-| 重新整理、新配方、存檔、另存新檔、檢查 | 存檔前自動檢查，有錯就不能存 |
-| 修改紀錄 | 列每次存檔的版次、修改人、時間 |
-| 版次列 | 版次 n，xx 修改於 yyyy-MM-dd HH:mm；有未存檔修改時加「● 有未存檔的修改」 |
-| 唯讀黃條 | ONLINE：「ONLINE 中：配方只能看。要修改請先回主頁按 Go Offline。」；權限不足：「目前權限只能看配方…」 |
-| 放棄修改紅條 | 放棄修改 / 取消 |
+| 左側配方清單 | 範本（唯讀，ALD 標準範本 PEALD / O3）＋ 我的配方；下方「＋ 從範本建立」、「複製成新配方」、「重新整理」；有未存檔修改時先問是否放棄 |
+| 配方表頭 | 名稱、說明、類型（PEALD / O3 type） |
+| 按鈕列 | ＋ 空白 Step、＋ 從範本插入 ▾（只是預填，插入後全部可改）、⟲ 設重複區段、檢查、修改紀錄、閥名稱…、MFC 規格…、版次、另存新檔、存檔 |
+| 配方表 | 見下表；改過的格子黃底，選取的 Step 淺藍底 |
+| 下方左：Step 詳細 | 前移 / 後移 / 複製 / 刪除 / 重複…；抽底壓的切 Turbo 壓力與起轉逾時、回填的降速、加熱組確認（組、容差、穩定 s）、重複區段編輯（從 / 到 / 次數 / 名稱） |
+| 下方右：檢查 / 訊息 | 錯誤、警告、總步數與預估時間 |
 
 **配方表（每欄一個 Step）**
 
 | 列 | 內容 |
 | --- | --- |
+| 重複區段列 | 橘色 = 製程板跑（ms 精度）；咖啡色 = IPC 展開跑 |
 | 步驟名稱 | 文字 |
-| 結束條件 | 步驟種類：抽真空（到真空）/ 確認溫度（到溫度）/ 通氣（依時間）/ ALD（依 Cycle 數）/ 回填（到大氣） |
-| 時間 / 最大時間 (s) | 依時間：這步時間；其他：超過就停止並報警（ALD 填 0 = 自動） |
-| 預估時間 | 計算欄，不能改 |
-| Cycles | 只有 ALD |
-| 子步驟（閥序） | 只有 ALD：每列一個子步驟，勾選哪幾顆閥開 + ms；「⋯」可改名稱、切換 MFC、RF1/RF2 W、上下移、複製、刪除；「＋ 子步驟」 |
-| O3 (%) | 只有 ALD，0 = 不用 |
-| 壓力 | 本機沒有節流閥，只有抽真空 / 回填有目標 |
-| 加熱溫度 | 只有確認溫度：要確認的加熱組、容差 ± °C、穩定 s；不會改加熱設定 |
-| 氣體（MFC 1\~8） | 勾選 = 這步開始時設定；沒勾 = 沿用前一步（灰字顯示沿用值） |
+| 結束條件 | 時間到 / 到壓力（可選「壓力上升」）/ 到溫度 / 到底壓（抽底壓）/ 到大氣（回填） |
+| 時間 / 逾時上限 (s) | 時間到 = 這步時間；其他 = 逾時就停並報警 |
+| 目標壓力 (Torr) | 到壓力 / 到底壓時 |
+| 抽氣模式 | 沿用 / Turbo 抽底壓 / Dry pump 製程抽氣 / 停止 / 回填。只給模式，閥的安全順序由系統處理（製程抽氣：先關 GV 確認關到位才開 Chamber 粗抽，Turbo 保持轉速） |
+| ALD 閥 AV1~AV6 | 點一下切換開 / 關 |
+| PURGE | 製程板區段內自動開 |
+| MFC 1~8 | 空白 = 沿用上一步（浮水印顯示沿用值） |
+| RF1 / RF2 (W) 或 O3 (%) | 依配方類型顯示 |
+| 確認的加熱組 | 摘要；在下方詳細設定 |
+| 預估時間 | 計算欄 |
 
-**表頭與下方按鈕**：每欄表頭有左移 / 右移 / 複製 / 刪除；下方「＋ 新增步驟 ▾」、「閥管路名稱…」（V1\~V7 接的管路，整台共用）、「MFC 規格…」（8 組：名稱 / 氣體、用途、滿刻度、單位，存 data/mfc.json 立即生效）。改版後閥名稱與 MFC 規格移到 Config，Recipe 頁留捷徑；修改紀錄可選兩版比較。
+**檢查規則**：開 ALD 閥且 < 1 s 的步驟、RF 只能放在製程板區段內；製程板區段 = 每步「時間到 + 抽氣沿用」、0.001~60 s、最多 16 步、最多 4 組 MFC；區段不可重疊、次數 1~60000；IPC 區段展開後 ≤ 2000 步；O3 只能設在製程板區段第一步。警告：ALD 前沒抽底壓、ALD 時還在 Turbo 抽氣。舊配方（v4 以前）開啟時自動轉換，ALD 步驟變成子步驟 + 重複區段。
 
 | 動作 | 需要 |
 | --- | --- |
@@ -627,7 +629,7 @@ Recipe 頁只負責編輯、檢查、存檔，執行一律從總覽 Sequence。�
 | 畫面要的 | 來源（下層） | 說明 |
 | --- | --- | --- |
 | 所有即時數值（壓力、溫度、閥、泵、MFC、SV、手臂、連線） | IMachine.Snapshot（MachineSnapshot） | 整包更新，畫面只讀 |
-| 手動命令 | IMachine：SetVacuum、SetHeater、SetMfc、SetAldValves、SetAldPurge、SetWaferLift、HeaterMoveAsync / HomeAsync、LoadlockAsync | 實作在 Ald.Comm.MachineService，經 Modbus TCP（127.0.0.1）到 ald-ecat，暗存器表 shared/modbus/registers.yaml（map_version 3） |
+| 手動命令 | IMachine：SetVacuum、SetHeater、SetMfc、SetAldValves、SetAldPurge、SetWaferLift、HeaterMoveAsync / HomeAsync、LoadlockAsync | 實作在 Ald.Comm.MachineService，經 Modbus TCP（127.0.0.1）到 ald-ecat，暗存器表 shared/modbus/registers.yaml（map_version 4） |
 | 權限判斷 | Ald.Core.Access + ControlModes | 畫面不自己寫權限規則 |
 | Go Online / Offline 檢查 | ControlModes.GoOnlineProblems / GoOfflineProblems | 回傳原因清單 |
 | 流程（配方、傳片、自動跑片、批次、漏率） | ProcessSequencer、TransferSequencer、AutoRunJob、BatchJob、LeakTestSequencer | 各自有 Precheck 回傳不能執行的原因 |

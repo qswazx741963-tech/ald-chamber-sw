@@ -1,5 +1,5 @@
 # =====================================================================
-#  ALD Chamber 暫存器定義（唯一來源 / Single source of truth）— map_version 3
+#  ALD Chamber 暫存器定義（唯一來源 / Single source of truth）— map_version 4
 #  改完執行：python tools/codegen/gen_registers.py
 #
 #  ■ 架構（方案 A，2026-11-10）
@@ -32,7 +32,7 @@
 #                              HR 100-199 參數區
 #  ※ 待確認項目標 TODO
 # =====================================================================
-map_version: 3
+map_version: 4
 slot_stride: 200          # 每槽在 IR、HR 各占 200 個位址
 max_slots: 6              # 槽 0 = 主控板 + 槽 1~5 執行板（最多 5 塊，背板 6 槽）；CAN ID / SLOT_ID 仍保留 4 bit，日後要加槽只改這裡
 
@@ -83,7 +83,7 @@ boards:
       - name: IL_DENY2
         addr: 15
         desc: "IL_DENY 的延伸（16 個 bit 不夠用）"
-        bits: [TURBO_GV_OPEN, ARM_MOVING, HEATER_NOT_DOWN, LL_ROUGHING, PM_ROUGHING, FORELINE_TIMEOUT]
+        bits: [TURBO_GV_OPEN, ARM_MOVING, HEATER_NOT_DOWN, LL_ROUGHING, PM_ROUGHING, FORELINE_TIMEOUT, FORELINE_HIGH, FORELINE_TRIP, PM_PRES_HIGH]
       - name: DO_OUT
         addr: 16
         desc: "燈塔 / 蜂鳴器實際輸出（安全狀態主控板強制紅燈；IPC 斷線時只亮紅燈）"
@@ -132,6 +132,15 @@ boards:
       - name: LL_GAUGE_STATUS
         addr: 126
         values: *gauge_status
+      # ---- 前級（Turbo 排氣口）壓力：主控板依 HR FL_GAUGE_* 換算，防 Turbo 回壓互鎖用（2026-12-17）
+      - { name: FL_PRES_MTORR, addr: 128, type: i32, unit: mTorr, desc: "前級壓力；未知為 2147483647" }
+      - name: FL_GAUGE_STATUS
+        addr: 130
+        values: *gauge_status
+      - name: FL_STATE
+        addr: 131
+        desc: "防回壓狀態：NORMAL；HIGH = 前級超過 IL_FL_WARN_MTORR（GV 關時關 Turbo 前級閥隔離 Turbo，製程繼續；GV 開時只警告）；TRIP = 隔離超過 IL_FORELINE_OFF_MAX_S 或 GV 開時超過 IL_FL_MAX_MTORR，已關 GV、停 Turbo（IPC 把 TURBO_ON 命令清掉且前級低於警告值才解除）"
+        values: { NORMAL: 0, HIGH: 1, TRIP: 2 }
 
     holding:
       - name: DO_CMD
@@ -174,7 +183,7 @@ boards:
         values: { BELOW: 0, DIFF: 1 }
       - { name: IL_SV_BELOW_MTORR, addr: 156, unit: mTorr, min: 1, max: 10000, default: 1000, desc: "BELOW 模式門檻，預設 1000（1 Torr）" }
       - { name: IL_LL_JUMP_MTORR,  addr: 157, unit: mTorr, min: 1000, max: 60000, default: 10000, desc: "LL 壓力最後有效讀值高於此值就直接變「低於下限」= 疑似斷線，預設 10000（10 Torr）" }
-      - { name: IL_FORELINE_OFF_MAX_S, addr: 158, unit: s, min: 5, max: 600, default: 60, desc: "共用 Dry Pump：LL 粗抽時主控板暫關 Turbo 前級閥，關超過此秒數就停 LL 粗抽（保護 Turbo），預設 60" }
+      - { name: IL_FORELINE_OFF_MAX_S, addr: 158, unit: s, min: 5, max: 600, default: 60, desc: "Turbo 沒有前級可承受的秒數：LL 粗抽時暫關前級閥超過此秒數就停 LL 粗抽；前級壓力高隔離 Turbo 超過此秒數就停 Turbo，預設 60" }
       # ---- PM 壓力計（config 型號選單寫進來，主控板用來換算互鎖壓力）
       - name: PM_GAUGE_MODEL
         addr: 160
@@ -190,6 +199,21 @@ boards:
         values: { NONE: 0, LINEAR: 1, APGX_H: 2, WRG200_X: 3, WRG200_G: 4, WRG200_Q: 5 }
       - { name: LL_GAUGE_AI_ADDR,  addr: 166, desc: "LL 壓力計電壓（mV）所在的 IR 絕對位址，例 635 = 槽 3 AI_RAW[5]" }
       - { name: LL_GAUGE_FS_MTORR, addr: 167, type: i32, unit: mTorr, desc: "只有 LINEAR 用" }
+      # ---- 前級壓力計 + 防 Turbo 回壓（2026-12-17，使用者定案：保製程、犧牲 Turbo）。壓力計假設裝在前級閥後的共用管路
+      #      Turbo 運轉、GV 關（製程 Dry pump 抽）：超過 WARN 持續 IL_FL_DEBOUNCE_MS → 關 Turbo 前級閥隔離 Turbo，Chamber 粗抽照開；
+      #        降回 WARN 80 % 以下自動恢復；隔離超過 IL_FORELINE_OFF_MAX_S → 停 Turbo
+      #      Turbo 運轉、GV 開：超過 MAX 持續 IL_FL_DEBOUNCE_MS（或壓力計故障 / 超出量程）→ 關 GV、停 Turbo，鎖住到 IPC 清掉 TURBO_ON 命令
+      #      門檻 0 = 不檢查。預設值暫定，請依 Turbo 手冊「最大前級壓力」修改（config interlock.forelineWarnTorr / forelineMaxTorr）
+      - name: FL_GAUGE_MODEL
+        addr: 170
+        default: APGX_H
+        values: { NONE: 0, LINEAR: 1, APGX_H: 2, WRG200_X: 3, WRG200_G: 4, WRG200_Q: 5 }
+      - { name: FL_GAUGE_AI_ADDR,  addr: 171, default: 634, desc: "前級壓力計電壓（mV）所在的 IR 絕對位址，預設 634 = 槽 3 AI_RAW[4] Foreline APGX-H" }
+      - { name: FL_GAUGE_FS_MTORR, addr: 172, type: i32, unit: mTorr, desc: "只有 LINEAR 用" }
+      - { name: IL_FL_WARN_MTORR,  addr: 174, unit: mTorr, min: 0, max: 60000, default: 2000, desc: "前級警告值（暫定 2 Torr），0 = 不檢查" }
+      - { name: IL_FL_MAX_MTORR,   addr: 175, unit: mTorr, min: 0, max: 60000, default: 5000, desc: "前級上限（暫定 5 Torr），0 = 不檢查" }
+      - { name: IL_FL_DEBOUNCE_MS, addr: 176, unit: ms, min: 0, max: 10000, default: 2000, desc: "超過門檻要持續多久才動作，預設 2000" }
+      - { name: IL_GV_MAX_MTORR,   addr: 177, unit: mTorr, min: 0, max: 60000, default: 1000, desc: "開 Turbo GV 時 PM 壓力上限（預設 1 Torr），0 = 不檢查" }
 
   # ------------------------------------------------------------------
   process:

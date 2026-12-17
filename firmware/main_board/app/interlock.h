@@ -49,6 +49,8 @@ typedef enum {
 #define IL_REACT_PM_ABORT      0x01u   /* 停 ALD、關前驅物閥、RF off、停 PM vent */
 #define IL_REACT_PERMIT_OFF    0x02u   /* TRANSFER_PERMIT 輸出 OFF（選配：接到 Loadlock 的硬體許可，目前 SLK 不接） */
 #define IL_REACT_HEATER_STOP   0x04u   /* Heater module 立刻停（手臂進到 PM 時 Heater 還在動） */
+#define IL_REACT_FL_TRIP       0x10u   /* 防 Turbo 回壓跳脫 → 停 Turbo（GV 由 il_check 擋），鎖住到 IPC 清掉 TURBO_ON */
+#define IL_REACT_FL_ISOLATE    0x20u   /* 製程中（GV 關）前級壓力高 → 關 Turbo 前級閥隔離 Turbo，Chamber 粗抽照開、製程繼續 */
 #define IL_REACT_FORELINE_OFF  0x08u   /* LL 正在粗抽（共用 Dry Pump）→ 暫關 Turbo 前級閥、Chamber 粗抽閥；LL 抽完自動恢復 IPC 的命令 */
 
 typedef struct {
@@ -74,6 +76,9 @@ typedef struct {
     bool     pm_heater_down;     /* Heater module 在下位（交接高度） */
     bool     pm_heater_moving;   /* Heater module 軸移動 / 回原點中 */
     bool     pm_at_transfer;     /* 交接位置：Heater module 在下位 + Wafer lift 停在上 / 下定位（不在中間） */
+    /* 防 Turbo 回壓（2026-12-17） */
+    uint16_t fl_state;           /* MAIN_IR_FL_STATE_*（main_app 依前級壓力、防彈跳時間、鎖住規則算好） */
+    int32_t  gv_max_mtorr;       /* 開 Turbo GV 時 PM 壓力上限，0 = 不檢查 */
     /* 參數（HR IL_*） */
     uint16_t sv_mode;            /* MAIN_HR_IL_SV_MODE_BELOW / _DIFF */
     int32_t  sv_below_mtorr;     /* BELOW：LL 與 PM 都要低於此值 */

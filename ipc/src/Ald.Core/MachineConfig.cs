@@ -64,6 +64,12 @@ public sealed record MachineConfig
             if (h.LimitDegC is < 0 or > 650) yield return $"heaters.channels[{i}].limitDegC 需在 0–650";
         if (Interlock.SvBelowTorr is <= 0 or > 10) yield return "interlock.svBelowTorr 需在 0–10";
         if (Interlock.ForelineOffMaxS is < 5 or > 600) yield return "interlock.forelineOffMaxS 需在 5–600";
+        if (Interlock.ForelineWarnTorr is < 0 or > 60) yield return "interlock.forelineWarnTorr 需在 0–60";
+        if (Interlock.ForelineMaxTorr is < 0 or > 60) yield return "interlock.forelineMaxTorr 需在 0–60";
+        if (Interlock.ForelineWarnTorr > 0 && Interlock.ForelineMaxTorr > 0 && Interlock.ForelineMaxTorr < Interlock.ForelineWarnTorr)
+            yield return "interlock.forelineMaxTorr 不能小於 forelineWarnTorr";
+        if (Interlock.ForelineDebounceMs is < 0 or > 10000) yield return "interlock.forelineDebounceMs 需在 0–10000";
+        if (Interlock.GvOpenMaxTorr is < 0 or > 60) yield return "interlock.gvOpenMaxTorr 需在 0–60";
         if (LeakTest.Gauge.ToLowerInvariant() is not ("chamberiongauge" or "chambermanometer" or "chamberconvectron"))
             yield return "leakTest.gauge 需為 chamberIonGauge / chamberManometer / chamberConvectron";
         if (Tower.BlinkMs is < 100 or > 5000) yield return "tower.blinkMs 需在 100–5000";
@@ -116,8 +122,17 @@ public sealed record InterlockConfig
     public bool LoadlockZEnabled { get; init; } = true;
     public int LoadlockStaleMs { get; init; } = 500;
     public int ArmSafePosSteps { get; init; } = 5894;
-    /// <summary>共用 Dry Pump：LL 粗抽時主控板暫關 Turbo 前級閥，關超過此秒數就停 LL 粗抽（主控板 HR IL_FORELINE_OFF_MAX_S，5~600）。</summary>
+    /// <summary>Turbo 沒有前級可承受的秒數（主控板 HR IL_FORELINE_OFF_MAX_S，5~600）：LL 粗抽暫關前級閥超過就停 LL 粗抽；
+    /// 製程中前級壓力高隔離 Turbo 超過就停 Turbo。</summary>
     public int ForelineOffMaxS { get; init; } = 60;
+    /// <summary>防 Turbo 回壓（2026-12-17）：前級警告值。GV 關（製程 Dry pump 抽）時超過 → 隔離 Turbo、製程繼續。0 = 不檢查。暫定，請依 Turbo 手冊修改。</summary>
+    public double ForelineWarnTorr { get; init; } = 2.0;
+    /// <summary>前級上限：GV 開（Turbo 抽腔體）時超過 → 關 GV、停 Turbo。0 = 不檢查。暫定。</summary>
+    public double ForelineMaxTorr { get; init; } = 5.0;
+    /// <summary>超過門檻要持續多久才動作（ms）。</summary>
+    public int ForelineDebounceMs { get; init; } = 2000;
+    /// <summary>開 Turbo GV 時 PM 壓力上限（Torr），0 = 不檢查。</summary>
+    public double GvOpenMaxTorr { get; init; } = 1.0;
 }
 
 public sealed record GaugeConfig

@@ -3,7 +3,7 @@ namespace Ald.Comm.Generated;
 
 public static class RegisterMap
 {
-    public const ushort MapVersion = 3;
+    public const ushort MapVersion = 4;
     public const ushort SlotStride = 200;
     public const int MaxSlots = 6;
     /// <summary>HR 開機預設值（絕對位址, 原始值），與主控板 / 主站程式同一份</summary>
@@ -21,6 +21,12 @@ public static class RegisterMap
         (161, 633), // main.PM_GAUGE_AI_ADDR
         (162, 15), // main.PM_GAUGE_FS_MTORR
         (163, 16960), // main.PM_GAUGE_FS_MTORR
+        (170, 2), // main.FL_GAUGE_MODEL
+        (171, 634), // main.FL_GAUGE_AI_ADDR
+        (174, 2000), // main.IL_FL_WARN_MTORR
+        (175, 5000), // main.IL_FL_MAX_MTORR
+        (176, 2000), // main.IL_FL_DEBOUNCE_MS
+        (177, 1000), // main.IL_GV_MAX_MTORR
         (202, 1000), // process.WATCHDOG_MS
         (402, 1000), // heater.WATCHDOG_MS
         (500, 800), // heater.PID_KP
@@ -81,7 +87,7 @@ public static class MainBoard
     /// <summary>Input Register (FC04)，以下皆為絕對位址</summary>
     public static class Input
     {
-        public const ushort Size = 127;
+        public const ushort Size = 132;
         /// <summary>板型（見 board_types），與槽位設定不符時主控板拒用該槽</summary>
         public const ushort BoardType = 0;
         /// <summary>例如 0x0102 = v1.2</summary>
@@ -161,6 +167,9 @@ public static class MainBoard
             LlRoughing = 1 << 3,
             PmRoughing = 1 << 4,
             ForelineTimeout = 1 << 5,
+            ForelineHigh = 1 << 6,
+            ForelineTrip = 1 << 7,
+            PmPresHigh = 1 << 8,
         }
         /// <summary>燈塔 / 蜂鳴器實際輸出（安全狀態主控板強制紅燈；IPC 斷線時只亮紅燈）</summary>
         public const ushort DoOut = 16;
@@ -267,12 +276,32 @@ public static class MainBoard
             Offline = 4,
             NotConfigured = 5,
         }
+        /// <summary>前級壓力；未知為 2147483647 [mTorr]</summary>
+        public const ushort FlPresMtorr = 128;
+        public const ushort FlGaugeStatus = 130;
+        public enum FlGaugeStatusValues : ushort
+        {
+            Ok = 0,
+            UnderRange = 1,
+            OverRange = 2,
+            Fault = 3,
+            Offline = 4,
+            NotConfigured = 5,
+        }
+        /// <summary>防回壓狀態：NORMAL；HIGH = 前級超過 IL_FL_WARN_MTORR（GV 關時關 Turbo 前級閥隔離 Turbo，製程繼續；GV 開時只警告）；TRIP = 隔離超過 IL_FORELINE_OFF_MAX_S 或 GV 開時超過 IL_FL_MAX_MTORR，已關 GV、停 Turbo（IPC 把 TURBO_ON 命令清掉且前級低於警告值才解除）</summary>
+        public const ushort FlState = 131;
+        public enum FlStateValues : ushort
+        {
+            Normal = 0,
+            High = 1,
+            Trip = 2,
+        }
     }
 
     /// <summary>Holding Register (FC03/FC06/FC16)，以下皆為絕對位址</summary>
     public static class Holding
     {
-        public const ushort Size = 169;
+        public const ushort Size = 178;
         /// <summary>上層每次輪詢 +1（IPC→主控板、主控板→執行板各一層）</summary>
         public const ushort Heartbeat = 0;
         public const ushort Command = 1;
@@ -391,7 +420,7 @@ public static class MainBoard
         public const ushort IlLlJumpMtorr = 157;
         public const double IlLlJumpMtorrMin = 1000;
         public const double IlLlJumpMtorrMax = 60000;
-        /// <summary>共用 Dry Pump：LL 粗抽時主控板暫關 Turbo 前級閥，關超過此秒數就停 LL 粗抽（保護 Turbo），預設 60 [s]</summary>
+        /// <summary>Turbo 沒有前級可承受的秒數：LL 粗抽時暫關前級閥超過此秒數就停 LL 粗抽；前級壓力高隔離 Turbo 超過此秒數就停 Turbo，預設 60 [s]</summary>
         public const ushort IlForelineOffMaxS = 158;
         public const double IlForelineOffMaxSMin = 5;
         public const double IlForelineOffMaxSMax = 600;
@@ -425,6 +454,36 @@ public static class MainBoard
         public const ushort LlGaugeAiAddr = 166;
         /// <summary>只有 LINEAR 用 [mTorr]</summary>
         public const ushort LlGaugeFsMtorr = 167;
+        public const ushort FlGaugeModel = 170;
+        public enum FlGaugeModelValues : ushort
+        {
+            None = 0,
+            Linear = 1,
+            ApgxH = 2,
+            Wrg200X = 3,
+            Wrg200G = 4,
+            Wrg200Q = 5,
+        }
+        /// <summary>前級壓力計電壓（mV）所在的 IR 絕對位址，預設 634 = 槽 3 AI_RAW[4] Foreline APGX-H</summary>
+        public const ushort FlGaugeAiAddr = 171;
+        /// <summary>只有 LINEAR 用 [mTorr]</summary>
+        public const ushort FlGaugeFsMtorr = 172;
+        /// <summary>前級警告值（暫定 2 Torr），0 = 不檢查 [mTorr]</summary>
+        public const ushort IlFlWarnMtorr = 174;
+        public const double IlFlWarnMtorrMin = 0;
+        public const double IlFlWarnMtorrMax = 60000;
+        /// <summary>前級上限（暫定 5 Torr），0 = 不檢查 [mTorr]</summary>
+        public const ushort IlFlMaxMtorr = 175;
+        public const double IlFlMaxMtorrMin = 0;
+        public const double IlFlMaxMtorrMax = 60000;
+        /// <summary>超過門檻要持續多久才動作，預設 2000 [ms]</summary>
+        public const ushort IlFlDebounceMs = 176;
+        public const double IlFlDebounceMsMin = 0;
+        public const double IlFlDebounceMsMax = 10000;
+        /// <summary>開 Turbo GV 時 PM 壓力上限（預設 1 Torr），0 = 不檢查 [mTorr]</summary>
+        public const ushort IlGvMaxMtorr = 177;
+        public const double IlGvMaxMtorrMin = 0;
+        public const double IlGvMaxMtorrMax = 60000;
     }
 
 }

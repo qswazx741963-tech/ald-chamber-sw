@@ -10,7 +10,10 @@ public class RecipeFileTests
     {
         var r = RecipeFile.Load(Path.Combine(Repo.Root, "recipes", "example_al2o3.json"));
         Assert.Equal("Example Al2O3", r.Name);
-        Assert.Equal(new[] { StepKind.PumpDown, StepKind.HeatCheck, StepKind.Gas, StepKind.Ald }, r.Steps.Select(x => x.Kind));
+        // 第 5 版：ALD 是一般步驟 + 重複區段；編好的配方跟以前一樣是 4 步
+        Assert.Equal(new[] { StepKind.PumpDown, StepKind.HeatCheck, StepKind.Gas, StepKind.Ald }, r.Compile().Steps.Select(x => x.Kind));
+        var loop = Assert.Single(r.Loops);
+        Assert.True(r.IsBoardLoop(loop));
         var seg = Assert.Single(r.AldSegments);
         Assert.Equal(100, seg.Cycles);
         Assert.Equal(4, seg.Steps.Count);
@@ -122,7 +125,12 @@ public class RecipeFileTests
     public void OldSingleAldFormat_BecomesOneAldStep()
     {
         var r = RecipeFile.Parse("""{ "name": "舊配方", "pumpDown": false, "ald": { "cycles": 5, "steps": [ { "label": "A", "valveMask": 1, "durationMs": 20 } ] } }""");
-        var st = Assert.Single(r.Steps);
+        // 升級成一般步驟 + 重複區段（區段名稱 = 原 ALD 步驟名稱），編好後回到一個 ALD 步驟
+        var one = Assert.Single(r.Steps);
+        Assert.Equal(0.02, one.TimeS, 6);
+        Assert.Equal(1, one.Valves);
+        Assert.Equal(new StepLoop(0, 0, 5) { Name = "舊配方" }, Assert.Single(r.Loops));
+        var st = Assert.Single(r.Compile().Steps);
         Assert.Equal(StepKind.Ald, st.Kind);
         Assert.Equal("舊配方", st.Name);
         Assert.Equal(5, st.Ald!.Cycles);
@@ -137,6 +145,11 @@ public class RecipeFileTests
               "segments": [ { "name": "A", "cycles": 2, "steps": [ { "label": "a", "valveMask": 1, "durationMs": 20 } ] } ],
               "ventAfter": true, "ventTargetTorr": 700 }
             """);
+        Assert.Equal(new[] { StepKind.PumpDown, StepKind.HeatCheck, StepKind.Gas, StepKind.Gas, StepKind.Vent }, r.Steps.Select(x => x.Kind));
+        Assert.Equal(new[] { PumpMode.Base, PumpMode.Hold, PumpMode.Hold, PumpMode.Hold, PumpMode.Vent }, r.Steps.Select(x => x.Pumping));
+        Assert.Equal(StepEnd.Temperature, r.Steps[1].End);
+        Assert.Equal(new StepLoop(3, 3, 2) { Name = "A" }, Assert.Single(r.Loops));
+        r = r.Compile();
         Assert.Equal(new[] { StepKind.PumpDown, StepKind.HeatCheck, StepKind.Gas, StepKind.Ald, StepKind.Vent }, r.Steps.Select(x => x.Kind));
         Assert.Equal(0.001, r.Steps[0].Pump!.BaseTorr);
         Assert.Equal(99, r.Steps[0].TimeS);

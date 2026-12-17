@@ -36,7 +36,11 @@ public sealed record RunCheckpoint
 
     public ProcessRecipe Recipe() => Ald.Core.RecipeFile.Parse(RecipeJson);
 
-    public static RunCheckpoint Start(string kind, ProcessRecipe r, string recipeFile, string waferId, string lot, string user, long? runId) => new()
+    /// <summary>存的是編好的配方（重複區段已轉成 ALD 步驟），步驟索引跟流程引擎一致。</summary>
+    public static RunCheckpoint Start(string kind, ProcessRecipe r, string recipeFile, string waferId, string lot, string user, long? runId)
+        => StartCompiled(kind, r.Compile(), recipeFile, waferId, lot, user, runId);
+
+    private static RunCheckpoint StartCompiled(string kind, ProcessRecipe r, string recipeFile, string waferId, string lot, string user, long? runId) => new()
     {
         Kind = kind, RecipeJson = Ald.Core.RecipeFile.ToJson(r), RecipeName = r.Name, RecipeFile = recipeFile,
         WaferId = waferId, Lot = lot, User = user, RunId = runId, StartedUtc = DateTime.UtcNow,
