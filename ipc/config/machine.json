@@ -300,7 +300,7 @@
   "throttleValve": {
     "_comment": "控壓閥（2026-12-17）：Nor-Cal TBV + IQ+ 整合控制器，裝在 Dry pump 粗抽管。主控板 RS-232（9600 8N1）跟 IQ+ 通訊；PM vent 中主控板強制關（另有硬線 Close Valve In）、安全狀態強制全開。enabled=false 時主控板不送命令、配方的控壓閥設定忽略",
     "enabled": false,
-    "model": "Nor-Cal TBV-QPDG（IQ+，RS-232）",
+    "model": "Nor-Cal TBV-QPDBG（IQ+，RS-232，電池備援）",
     "gaugeFullScaleTorr": 10,
     "_gaugeFullScaleTorr": "IQ+ 回授 CDG（CDG1）滿刻度，要跟 IQ+ 內的設定一致。IQ+ 只吃線性 0–10 V 的電容式壓力計，WRG / APGX 這類對數輸出的不能用",
     "atSetpointTolPct": 10

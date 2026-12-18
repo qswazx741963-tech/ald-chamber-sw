@@ -337,19 +337,7 @@
                                         <Button x:Name="BtnLiftDown" Content="下降" Margin="0,0,6,6" />
                                     </WrapPanel>
                                     <TextBlock x:Name="TxtLiftInfo" FontFamily="monospace" FontSize="12" />
-                                    <!-- 2026-12-17 控壓閥（Nor-Cal TBV + IQ+，Dry pump 粗抽管）與氣體偵測器（Midas-M） -->
-                                    <TextBlock Text="控壓閥（Dry pump 粗抽管）" FontSize="16" FontWeight="Bold" Margin="0,8,0,0" />
-                                    <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <ComboBox x:Name="CmbTvMode" Width="120" Margin="0,0,6,0" />
-                                        <NumericUpDown Grid.Column="1" x:Name="NumTvValue" Value="1" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.###" />
-                                        <TextBlock Grid.Column="2" x:Name="TxtTvUnit" Text="Torr" VerticalAlignment="Center" Margin="6,0,0,0" />
-                                    </Grid>
-                                    <WrapPanel>
-                                        <Button x:Name="BtnTvApply" Content="套用" Margin="0,0,6,6" />
-                                        <Button x:Name="BtnTvOpen" Content="全開" Margin="0,0,6,6" />
-                                        <Button x:Name="BtnTvClose" Content="全關" Margin="0,0,6,6" />
-                                    </WrapPanel>
-                                    <TextBlock x:Name="TxtTvInfo" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
+                                    <!-- 控壓閥操作在管路圖 TV 圖示上（2026-12-18）；這裡只放氣體偵測器 -->
                                     <TextBlock Text="氣體偵測（Midas-M）" FontSize="16" FontWeight="Bold" Margin="0,8,0,0" />
                                     <TextBlock x:Name="TxtGasInfo" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
                                     <Button x:Name="BtnGasReset" Content="復歸偵測器閂鎖警報…" Margin="0,0,6,6" />

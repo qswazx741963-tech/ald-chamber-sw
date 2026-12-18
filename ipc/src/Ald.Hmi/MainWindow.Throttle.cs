@@ -5,7 +5,8 @@ using Avalonia.Controls;
 namespace Ald.Hmi;
 
 /// <summary>
-/// 控壓閥（Nor-Cal TBV + IQ+，裝在 Dry pump 粗抽管）手動操作，與氣體偵測器（Midas-M）狀態，2026-12-17。
+/// 控壓閥（Nor-Cal TBV + IQ+，裝在 Dry pump 粗抽管）狀態文字，與氣體偵測器（Midas-M）狀態，2026-12-17。
+/// 控壓閥操作 2026-12-18 改到管路圖 TV 圖示（MainWindow.OverviewClick）。
 /// 主控板在 PM vent 時強制關、安全狀態強制全開，這裡顯示「實際送出」的模式。
 /// 氣體偵測的互鎖靠硬線（AL2 / Fault → 安全狀態），這裡只顯示濃度與復歸偵測器的閂鎖警報。
 /// </summary>
@@ -16,27 +17,6 @@ public partial class MainWindow
     private void WireThrottleGas()
     {
         if (_m is null) return;
-        var cmb = C<ComboBox>("CmbTvMode");
-        cmb.ItemsSource = new[] { TvModeText[2], TvModeText[3] };
-        cmb.SelectedIndex = 1;
-        var num = C<NumericUpDown>("NumTvValue");
-        void Limits()
-        {
-            bool pres = cmb.SelectedIndex == 1;
-            num.Maximum = pres ? (decimal)Math.Min(_m.Config.ThrottleValve.GaugeFullScaleTorr, 10) : 100;
-            num.Increment = pres ? 0.1m : 1m;
-            C<TextBlock>("TxtTvUnit").Text = pres ? "Torr" : "%";
-        }
-        cmb.SelectionChanged += (_, _) => Limits();
-        Limits();
-        C<Button>("BtnTvApply").Click += (_, _) =>
-        {
-            double v = (double)(num.Value ?? 0);
-            var s = cmb.SelectedIndex == 1 ? new ThrottleSetting(ThrottleMode.Pressure, v) : new ThrottleSetting(ThrottleMode.Position, v);
-            Cmd($"控壓閥 → {s}", () => _m.SetThrottleValve(s));
-        };
-        C<Button>("BtnTvOpen").Click += (_, _) => Cmd("控壓閥全開", () => _m.SetThrottleValve(ThrottleSetting.FullOpen));
-        C<Button>("BtnTvClose").Click += (_, _) => Cmd("控壓閥全關", () => _m.SetThrottleValve(new ThrottleSetting(ThrottleMode.Close)));
         C<Button>("BtnGasReset").Click += (_, _) => Cmd("復歸氣體偵測器閂鎖警報",
             () => _status = $"氣體偵測器復歸：{_m.ResetGasDetectors()} / {_m.Config.GasDetectors.Count} 台成功（硬線警報消失後，安全狀態仍要按 Reset）",
             detail: "經網路送出 Midas-M 的「復歸警報與故障」命令（同前面板按鈕）。氣體還在的話警報會再出現。");
@@ -45,9 +25,6 @@ public partial class MainWindow
     private void RenderThrottleGas(MachineSnapshot s)
     {
         if (_m is null) return;
-        bool tv = _m.Config.ThrottleValve.Enabled;
-        foreach (var n in new[] { "CmbTvMode", "NumTvValue", "BtnTvApply", "BtnTvOpen", "BtnTvClose" }) C<Control>(n).IsEnabled = tv;
-        C<TextBlock>("TxtTvInfo").Text = tv ? ThrottleLine(s) + $"\n命令 {_m.ThrottleCommand}" : "沒有安裝（config throttleValve.enabled = false）";
         C<TextBlock>("TxtGasInfo").Text = _m.Config.GasDetectors.Count == 0 ? "沒有設定（config gasDetectors）" : GasText(s);
         C<Button>("BtnGasReset").IsEnabled = _m.Config.GasDetectors.Any(g => g.Host.Length > 0);
     }

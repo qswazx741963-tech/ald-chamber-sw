@@ -130,7 +130,7 @@ public partial class MainWindow
             s.AldRunning || s.SysState == SystemState.Process, XferRunning,
             mfc.Select(c => c.Name).ToArray(), mfc.Select(c => c.Unit).ToArray(), m.MfcSetpoints, _valveNames,
             m.Config.Process.AldValveCount,
-            s.TempC.Length > chuck ? s.TempC[chuck] : double.NaN, m.HeaterSetpoint(chuck), LlStage, PmStage);
+            s.TempC.Length > chuck ? s.TempC[chuck] : double.NaN, m.HeaterSetpoint(chuck), LlStage, PmStage, m.Config.ThrottleValve.Enabled);
         // 三頁共用同一張圖（主頁 / Loadlock / PM），只畫看得到的那一張
         foreach (var n in new[] { "Ov", "OvLl", "OvPm" })
             if (C<OverviewView>(n) is { IsEffectivelyVisible: true } ov) ov.Update(om);
