@@ -267,6 +267,6 @@ public class RecipeFileTests
         var w = (r with { Steps = steps }).MfcWarnings().ToList();
         Assert.Contains(w, x => x.StartsWith("Step 6"));
         Assert.DoesNotContain(w, x => x.StartsWith("Step 7"));   // Purge 5 s ≥ 3 s
-        Assert.Empty((r with { Steps = steps }).Validate().Where(x => x.Contains("MFC 流量")));
+        Assert.DoesNotContain((r with { Steps = steps }).Validate(), x => x.Contains("MFC 流量"));
     }
 }
