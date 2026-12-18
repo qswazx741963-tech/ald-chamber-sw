@@ -103,6 +103,7 @@ public sealed class ProcessSequencer
                         break;
                     case StepKind.HeatCheck:
                         await ApplyPumpingAsync(st, at, token);
+                        ApplyThrottle(st);
                         ApplyValves(st);
                         await ApplyMfcAsync(r, st, mfc, opened, token);
                         await HeatAsync(st, at, token);
@@ -110,6 +111,7 @@ public sealed class ProcessSequencer
                     case StepKind.Gas:
                         SetStep(at);
                         await ApplyPumpingAsync(st, at, token);
+                        ApplyThrottle(st);
                         ApplyValves(st);
                         await ApplyMfcAsync(r, st, mfc, opened, token);
                         if (st.End == StepEnd.Pressure) await PressureAsync(st, at, token);
@@ -117,6 +119,7 @@ public sealed class ProcessSequencer
                         break;
                     case StepKind.Ald:
                         // ALD3 閥：載氣（MFC + 前後隔離閥）在 cycle 前開好、流量穩定才開始，cycle 中不動
+                        ApplyThrottle(st);
                         if (await ApplyMfcAsync(r, st, mfc, opened, token))
                         {
                             SetStep($"{at}：等 MFC 流量穩定");
@@ -170,6 +173,7 @@ public sealed class ProcessSequencer
         Require(_m.Snapshot.SlitClosed, "Slit valve 未關");
         Vac(VacuumOutputs.DryPumpOn, on: true);
         Vac(VacuumOutputs.ChamberVent, on: false);
+        if (_m.ThrottleValveEnabled) _m.SetThrottleValve(ThrottleSetting.FullOpen);   // 粗抽走控壓閥那條管路
         await WaitAsync(s => s.DryPumpRunning, 60, "Dry pump 沒有啟動", ct);
 
         if (!(_m.Snapshot.ChamberPressureTorr < p.CrossoverTorr))
@@ -218,6 +222,12 @@ public sealed class ProcessSequencer
                 await WaitAsync(s => s.TurboGateClosed, 30, "Turbo gate valve 沒有關", ct);
                 break;
         }
+    }
+
+    /// <summary>控壓閥（2026-12-17）：步驟有設定才下；機台沒裝就略過。主控板在 vent / 安全狀態會蓋掉。</summary>
+    private void ApplyThrottle(ProcessStep st)
+    {
+        if (st.Throttle is { } tv && _m.ThrottleValveEnabled) _m.SetThrottleValve(tv);
     }
 
     /// <summary>非製程板區段的步驟：ALD 閥與 ALD VALVE PURGE 由 IPC 直接設定（空白 = 關）。</summary>
@@ -358,6 +368,7 @@ public sealed class ProcessSequencer
         _m.SetAldValves(0);
         _m.SetAldPurge(false);
         for (int i = 0; i < 8; i++) _m.SetMfc(i, 0, false);   // 加熱維持常駐設定
+        if (_m.ThrottleValveEnabled) _m.SetThrottleValve(ThrottleSetting.FullOpen);   // 控壓閥全開，製程後清腔抽得快
     }
 
     private async Task VentAsync(ProcessStep st, string at, CancellationToken ct)
@@ -394,6 +405,7 @@ public sealed class ProcessSequencer
             _m.SetAldValves(0);
             _m.SetAldPurge(false);
             for (int i = 0; i < 8; i++) _m.SetMfc(i, 0, false);
+            if (_m.ThrottleValveEnabled) _m.SetThrottleValve(ThrottleSetting.FullOpen);   // 全開讓 purge 把殘氣抽走
         }
         catch (Exception) { /* 通訊中斷時主控板看門狗會讓全機進安全狀態 */ }
     }

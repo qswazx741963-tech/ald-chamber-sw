@@ -1,4 +1,4 @@
-# 暫存器表（map_version 4）
+# 暫存器表（map_version 5）
 
 > 自動產生，請勿手改。來源：shared/modbus/registers.yaml
 
@@ -6,7 +6,7 @@ IPC 透過 Modbus TCP 連主控板（Unit ID 1）。**絕對位址 = 槽號 × 2
 
 | 槽 | 板 | 板型 | IR 範圍 | HR 範圍 |
 | --- | --- | --- | --- | --- |
-| 0 | main | MAIN | 0–131 | 0–177 |
+| 0 | main | MAIN | 0–131 | 0–181 |
 | 1 | process | PROCESS | 200–250 | 200–391 |
 | 2 | heater | HEATER | 400–465 | 400–555 |
 | 3 | vacuum | VACUUM | 600–637 | 600–610 |
@@ -34,11 +34,13 @@ IPC 透過 Modbus TCP 連主控板（Unit ID 1）。**絕對位址 = 槽號 × 2
 | IR 12 | 12 | SYS_STATE | u16 | 1 |  |  |  | 值: 0=BOOT, 1=SAFE, 2=IDLE, 3=PROCESS, 4=TRANSFER, 5=ALARM |
 | IR 13 | 13 | IL_DENY | u16 | 1 |  |  |  | 最近一次被主控板互鎖擋下的原因（可能多個同時成立） bits: 0=SAFE_ACTIVE, 1=SLOT_OFFLINE, 2=LL_UNKNOWN, 3=LL_ALARM, 4=SV_NOT_CLOSED, 5=SV_NOT_OPEN, 6=DP_HIGH, 7=PRESSURE_UNKNOWN, 8=PM_BUSY, 9=PM_VENTING, 10=ARM_IN_SV_PATH, 11=Z_NOT_DOWN, 12=LL_LID_OPEN, 13=LL_VALVE_CONFLICT, 14=PM_NOT_AT_TRANSFER, 15=LL_BUSY |
 | IR 14 | 14 | IL_DENY_ACTION | u16 | 1 |  |  |  | 最近一次被擋下的動作（IL_ACT_*，見 docs/interlocks.md） |
-| IR 15 | 15 | IL_DENY2 | u16 | 1 |  |  |  | IL_DENY 的延伸（16 個 bit 不夠用） bits: 0=TURBO_GV_OPEN, 1=ARM_MOVING, 2=HEATER_NOT_DOWN, 3=LL_ROUGHING, 4=PM_ROUGHING, 5=FORELINE_TIMEOUT, 6=FORELINE_HIGH, 7=FORELINE_TRIP, 8=PM_PRES_HIGH |
+| IR 15 | 15 | IL_DENY2 | u16 | 1 |  |  |  | IL_DENY 的延伸（16 個 bit 不夠用） bits: 0=TURBO_GV_OPEN, 1=ARM_MOVING, 2=HEATER_NOT_DOWN, 3=LL_ROUGHING, 4=PM_ROUGHING, 5=FORELINE_TIMEOUT, 6=FORELINE_HIGH, 7=FORELINE_TRIP, 8=PM_PRES_HIGH, 9=GAS_ALARM |
 | IR 16 | 16 | DO_OUT | u16 | 1 |  |  |  | 燈塔 / 蜂鳴器實際輸出（安全狀態主控板強制紅燈；IPC 斷線時只亮紅燈） bits: 0=BUZZER, 1=TOWER_RED, 2=TOWER_YELLOW, 3=TOWER_GREEN, 4=TOWER_BLUE |
-| IR 30 | 30 | TV_PRESSURE | u16 | 1 | 0.001 | Torr |  |  |
-| IR 31 | 31 | TV_POSITION | u16 | 1 | 0.1 | % |  |  |
-| IR 32 | 32 | TV_STATUS | u16 | 1 |  |  |  |  |
+| IR 17 | 17 | GAS_DI | u16 | 1 |  |  |  | Midas-M 1~3 號的 AL1 / AL2 / Fault（只看 HR GAS_UNITS 台數內的）。AL2 或 Fault 持續 GAS_DEBOUNCE_MS → 主控板進安全狀態（加熱一起斷）；AL1 只擋開始製程 / RF bits: 0=U1_AL1, 1=U1_AL2, 2=U1_FAULT, 3=U2_AL1, 4=U2_AL2, 5=U2_FAULT, 6=U3_AL1, 7=U3_AL2, 8=U3_FAULT, 9=TRIP |
+| IR 30 | 30 | TV_PRESSURE | u16 | 1 | 0.001 | Torr |  | IQ+ 回報的 CDG 壓力（R5，% 滿刻度 × TV_GAUGE_FS_MTORR） |
+| IR 31 | 31 | TV_POSITION | u16 | 1 | 0.1 | % |  | 閥開度（R6），0 = 全關 |
+| IR 32 | 32 | TV_STATUS | u16 | 1 |  |  |  | ONLINE = 1 s 內有收到 IQ+ 回覆；FAULT = IQ+ Fault Status Out（硬線 DI）；FORCED_* = 主控板蓋過 IPC 的命令 bits: 0=ONLINE, 1=FAULT, 2=FORCED_CLOSE, 3=FORCED_OPEN, 4=ENABLED |
+| IR 33 | 33 | TV_MODE_OUT | u16 | 1 |  |  |  | 主控板實際送給閥的模式（互鎖可能蓋掉 IPC 的 TV_MODE） 值: 0=OPEN, 1=CLOSE, 2=POSITION, 3=PRESSURE |
 | IR 40–41 | 40–41 | RF_FWD_W | u16 | 2 |  | W |  |  |
 | IR 42–43 | 42–43 | RF_REF_W | u16 | 2 |  | W |  |  |
 | IR 44–45 | 44–45 | RF_STATUS | u16 | 2 |  |  |  |  |
@@ -76,7 +78,9 @@ IPC 透過 Modbus TCP 連主控板（Unit ID 1）。**絕對位址 = 槽號 × 2
 | HR 10 | 10 | DO_CMD | u16 | 1 |  |  |  | 燈塔 / 蜂鳴器命令（IPC 決定燈號與閃爍） bits: 0=BUZZER, 1=TOWER_RED, 2=TOWER_YELLOW, 3=TOWER_GREEN, 4=TOWER_BLUE |
 | HR 20 | 20 | TV_MODE | u16 | 1 |  |  |  | 值: 0=OPEN, 1=CLOSE, 2=POSITION, 3=PRESSURE |
 | HR 21 | 21 | TV_SP_POSITION | u16 | 1 | 0.1 | % | 0–100 |  |
-| HR 22 | 22 | TV_SP_PRESSURE | u16 | 1 | 0.001 | Torr | 0–10 |  |
+| HR 22 | 22 | TV_SP_PRESSURE | u16 | 1 | 0.001 | Torr | 0–10 | 壓力設定值；不可超過 TV_GAUGE_FS_MTORR |
+| HR 23 | 23 | TV_ENABLE | u16 | 1 |  |  |  | 控壓閥是否安裝（config throttleValve.enabled）。DISABLED = 主控板不送任何命令、不輪詢 值: 0=DISABLED, 1=ENABLED |
+| HR 24–25 | 24–25 | TV_GAUGE_FS_MTORR | i32 | 1 |  | mTorr | 100–1000000 | IQ+ 回授 CDG（CDG1）滿刻度，預設 10 Torr = 10000；要跟 IQ+ 內的設定（N1）一致 |
 | HR 30 | 30 | RF_ON | u16 | 1 |  |  |  | bits: 0=RF1, 1=RF2 |
 | HR 31–32 | 31–32 | RF_SP_W | u16 | 2 |  | W | 0–600 | 預計鎧泰科技 600 W / 300 W；上限依實際機型 |
 | HR 100 | 100 | LL_CMD | u16 | 1 |  |  |  | 值: 0=NONE, 1=STATUS, 2=ESTOP, 3=RESET, 4=RECOVER, 10=PUMP, 11=VENT, 12=LOAD, 13=UNLOAD, 14=ABORT, 15=XFER_DONE, 20=SV_OPEN, 21=SV_CLOSE, 22=ROUGH_ON, 23=ROUGH_OFF, 24=VENT_ON, 25=VENT_OFF, 30=ARM_HOME, 31=ARM_AHOME, 32=ARM_LL, 33=ARM_PM, 34=ARM_GOTO, 35=Z_UP, 36=Z_DOWN |
@@ -103,6 +107,8 @@ IPC 透過 Modbus TCP 連主控板（Unit ID 1）。**絕對位址 = 槽號 × 2
 | HR 175 | 175 | IL_FL_MAX_MTORR | u16 | 1 |  | mTorr | 0–60000 | 前級上限（暫定 5 Torr），0 = 不檢查 |
 | HR 176 | 176 | IL_FL_DEBOUNCE_MS | u16 | 1 |  | ms | 0–10000 | 超過門檻要持續多久才動作，預設 2000 |
 | HR 177 | 177 | IL_GV_MAX_MTORR | u16 | 1 |  | mTorr | 0–60000 | 開 Turbo GV 時 PM 壓力上限（預設 1 Torr），0 = 不檢查 |
+| HR 180 | 180 | GAS_UNITS | u16 | 1 |  |  | 0–3 | 安裝台數 0~3（config gasDetectors 筆數），0 = 沒裝、不檢查 |
+| HR 181 | 181 | GAS_DEBOUNCE_MS | u16 | 1 |  | ms | 0–5000 | AL2 / Fault 要持續多久才進安全狀態，預設 500 |
 
 ## 槽 1：process
 

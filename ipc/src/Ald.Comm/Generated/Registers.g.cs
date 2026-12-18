@@ -3,13 +3,14 @@ namespace Ald.Comm.Generated;
 
 public static class RegisterMap
 {
-    public const ushort MapVersion = 4;
+    public const ushort MapVersion = 5;
     public const ushort SlotStride = 200;
     public const int MaxSlots = 6;
     /// <summary>HR 開機預設值（絕對位址, 原始值），與主控板 / 主站程式同一份</summary>
     public static readonly (ushort Addr, ushort Value)[] HoldingDefaults =
     {
         (2, 1000), // main.WATCHDOG_MS
+        (25, 10000), // main.TV_GAUGE_FS_MTORR
         (150, 50), // main.IL_SV_DP_MAX_MTORR
         (151, 1), // main.IL_LL_Z_ENABLE
         (152, 500), // main.IL_LL_STALE_MS
@@ -27,6 +28,7 @@ public static class RegisterMap
         (175, 5000), // main.IL_FL_MAX_MTORR
         (176, 2000), // main.IL_FL_DEBOUNCE_MS
         (177, 1000), // main.IL_GV_MAX_MTORR
+        (181, 500), // main.GAS_DEBOUNCE_MS
         (202, 1000), // process.WATCHDOG_MS
         (402, 1000), // heater.WATCHDOG_MS
         (500, 800), // heater.PID_KP
@@ -170,6 +172,7 @@ public static class MainBoard
             ForelineHigh = 1 << 6,
             ForelineTrip = 1 << 7,
             PmPresHigh = 1 << 8,
+            GasAlarm = 1 << 9,
         }
         /// <summary>燈塔 / 蜂鳴器實際輸出（安全狀態主控板強制紅燈；IPC 斷線時只亮紅燈）</summary>
         public const ushort DoOut = 16;
@@ -181,13 +184,46 @@ public static class MainBoard
             TowerGreen = 1 << 3,
             TowerBlue = 1 << 4,
         }
-        /// <summary>[Torr]</summary>
+        /// <summary>Midas-M 1~3 號的 AL1 / AL2 / Fault（只看 HR GAS_UNITS 台數內的）。AL2 或 Fault 持續 GAS_DEBOUNCE_MS → 主控板進安全狀態（加熱一起斷）；AL1 只擋開始製程 / RF</summary>
+        public const ushort GasDi = 17;
+        [System.Flags] public enum GasDiBits : ushort
+        {
+            U1Al1 = 1 << 0,
+            U1Al2 = 1 << 1,
+            U1Fault = 1 << 2,
+            U2Al1 = 1 << 3,
+            U2Al2 = 1 << 4,
+            U2Fault = 1 << 5,
+            U3Al1 = 1 << 6,
+            U3Al2 = 1 << 7,
+            U3Fault = 1 << 8,
+            Trip = 1 << 9,
+        }
+        /// <summary>IQ+ 回報的 CDG 壓力（R5，% 滿刻度 × TV_GAUGE_FS_MTORR） [Torr]</summary>
         public const ushort TvPressure = 30;
         public const double TvPressureScale = 0.001;
-        /// <summary>[%]</summary>
+        /// <summary>閥開度（R6），0 = 全關 [%]</summary>
         public const ushort TvPosition = 31;
         public const double TvPositionScale = 0.1;
+        /// <summary>ONLINE = 1 s 內有收到 IQ+ 回覆；FAULT = IQ+ Fault Status Out（硬線 DI）；FORCED_* = 主控板蓋過 IPC 的命令</summary>
         public const ushort TvStatus = 32;
+        [System.Flags] public enum TvStatusBits : ushort
+        {
+            Online = 1 << 0,
+            Fault = 1 << 1,
+            ForcedClose = 1 << 2,
+            ForcedOpen = 1 << 3,
+            Enabled = 1 << 4,
+        }
+        /// <summary>主控板實際送給閥的模式（互鎖可能蓋掉 IPC 的 TV_MODE）</summary>
+        public const ushort TvModeOut = 33;
+        public enum TvModeOutValues : ushort
+        {
+            Open = 0,
+            Close = 1,
+            Position = 2,
+            Pressure = 3,
+        }
         /// <summary>[W]</summary>
         public const ushort RfFwdW = 40;
         public const ushort RfFwdWCount = 2;
@@ -301,7 +337,7 @@ public static class MainBoard
     /// <summary>Holding Register (FC03/FC06/FC16)，以下皆為絕對位址</summary>
     public static class Holding
     {
-        public const ushort Size = 178;
+        public const ushort Size = 182;
         /// <summary>上層每次輪詢 +1（IPC→主控板、主控板→執行板各一層）</summary>
         public const ushort Heartbeat = 0;
         public const ushort Command = 1;
@@ -340,11 +376,22 @@ public static class MainBoard
         public const double TvSpPositionScale = 0.1;
         public const double TvSpPositionMin = 0;
         public const double TvSpPositionMax = 100;
-        /// <summary>[Torr]</summary>
+        /// <summary>壓力設定值；不可超過 TV_GAUGE_FS_MTORR [Torr]</summary>
         public const ushort TvSpPressure = 22;
         public const double TvSpPressureScale = 0.001;
         public const double TvSpPressureMin = 0;
         public const double TvSpPressureMax = 10;
+        /// <summary>控壓閥是否安裝（config throttleValve.enabled）。DISABLED = 主控板不送任何命令、不輪詢</summary>
+        public const ushort TvEnable = 23;
+        public enum TvEnableValues : ushort
+        {
+            Disabled = 0,
+            Enabled = 1,
+        }
+        /// <summary>IQ+ 回授 CDG（CDG1）滿刻度，預設 10 Torr = 10000；要跟 IQ+ 內的設定（N1）一致 [mTorr]</summary>
+        public const ushort TvGaugeFsMtorr = 24;
+        public const double TvGaugeFsMtorrMin = 100;
+        public const double TvGaugeFsMtorrMax = 1000000;
         public const ushort RfOn = 30;
         [System.Flags] public enum RfOnBits : ushort
         {
@@ -484,6 +531,14 @@ public static class MainBoard
         public const ushort IlGvMaxMtorr = 177;
         public const double IlGvMaxMtorrMin = 0;
         public const double IlGvMaxMtorrMax = 60000;
+        /// <summary>安裝台數 0~3（config gasDetectors 筆數），0 = 沒裝、不檢查</summary>
+        public const ushort GasUnits = 180;
+        public const double GasUnitsMin = 0;
+        public const double GasUnitsMax = 3;
+        /// <summary>AL2 / Fault 要持續多久才進安全狀態，預設 500 [ms]</summary>
+        public const ushort GasDebounceMs = 181;
+        public const double GasDebounceMsMin = 0;
+        public const double GasDebounceMsMax = 5000;
     }
 
 }

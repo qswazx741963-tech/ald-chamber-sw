@@ -105,7 +105,7 @@ static void vacuum_step(float dt)
     }
     for (int i = 0; i < 7; i++) if (proc->dout[i]) q += 0.2f;   /* ALD 閥脈衝：前驅物 / purge 進氣 */
     if (o[VAC_HR_DO_CMD_BIT_CHAMBER_VENT] && w->pm_torr < 760.0f) q += VENT_Q;
-    if (o[VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH] && dry) q -= ROUGH_S_LPS * fmaxf(0.0f, w->pm_torr - ROUGH_ULT_TORR);
+    if (o[VAC_HR_DO_CMD_BIT_CHAMBER_ROUGH] && dry) q -= ROUGH_S_LPS * w->tv_pos * fmaxf(0.0f, w->pm_torr - ROUGH_ULT_TORR);
     float s_turbo = TURBO_S_LPS * (w->turbo_pct / 100.0f) * w->gv_pos * (o[VAC_HR_DO_CMD_BIT_TURBO_ROUGH] ? 1.0f : 0.05f);
     q -= s_turbo * fmaxf(0.0f, w->pm_torr - TURBO_ULT_TORR);
     /* GV 開著但 Turbo 沒轉：PM 跟前級導通 */
@@ -198,6 +198,12 @@ void plant_step(float dt)
     vm_node_t *mb = vm_node(0);
     mb->din[0] = g_world.knobs.emo_ok;   /* DI_EMO_OK */
     mb->din[1] = g_world.knobs.cda_ok;   /* DI_CDA_OK */
+    mb->din[2] = g_world.knobs.tv_fault; /* DI_TV_FAULT */
+    for (int u = 0; u < 3; u++) {        /* DI_GAS_BASE 起每台 3 點，高 = 正常（繼電器平常激磁） */
+        mb->din[3 + 3 * u] = !g_world.knobs.gas_al1[u];
+        mb->din[4 + 3 * u] = !g_world.knobs.gas_al2[u];
+        mb->din[5 + 3 * u] = !g_world.knobs.gas_fault[u];
+    }
     vacuum_step(dt);
     heater_step(dt);
     motion_step(dt);

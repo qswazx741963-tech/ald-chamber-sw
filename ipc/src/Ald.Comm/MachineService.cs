@@ -87,7 +87,13 @@ public sealed class MachineService : IMachine, IHeaterReadback, IDisposable
         _link.Updated += OnUpdated;
         Loadlock = new LoadlockService(_link, () => _snap) { ArmSafePosSteps = cfg.Interlock.ArmSafePosSteps };
         Alarms = new AlarmManager(cfg, DenyReasons.Describe);
+        _gas = cfg.GasDetectors.Select((g, i) => new MidasReader(g, i + 1)).ToList();
     }
+
+    private readonly List<MidasReader> _gas;
+
+    /// <summary>復歸所有 Midas-M 的閂鎖警報（Modbus TCP）。回傳成功幾台。硬線警報消失後主控板安全狀態仍要另外 Reset。</summary>
+    public int ResetGasDetectors() => _gas.Count(g => g.ResetAlarms());
 
     private static ushort SizeOf(int slot) => slot switch
     {
@@ -102,7 +108,11 @@ public sealed class MachineService : IMachine, IHeaterReadback, IDisposable
     public IReadOnlyList<string> ProcessModeProblems(ProcessRecipe recipe)
         => ProcessModes.RunProblems(ProcessMode.State, recipe, _snap, _cfg.Process);
 
-    public void Start() => _link.Start(TimeSpan.FromMilliseconds(_cfg.MainBoard.PollMs));
+    public void Start()
+    {
+        _link.Start(TimeSpan.FromMilliseconds(_cfg.MainBoard.PollMs));
+        foreach (var g in _gas) g.Start();
+    }
 
     // ------------------------------------------------------------ 連線與輪詢
     private void OnConnecting(MainBoardLink link)
@@ -146,6 +156,13 @@ public sealed class MachineService : IMachine, IHeaterReadback, IDisposable
         var lim = _cfg.Heaters.Channels.Select(h => Scaling.ToRaw(h.LimitDegC, HeaterBoard.Holding.HeaterLimitScale,
             HeaterBoard.Holding.HeaterLimitMin, HeaterBoard.Holding.HeaterLimitMax)).ToArray();
         link.Write(HeaterBoard.Holding.HeaterLimit, lim);
+        // 控壓閥 + 氣體偵測器（2026-12-17）
+        var tvc = _cfg.ThrottleValve;
+        int fsMt = (int)Math.Round(tvc.GaugeFullScaleTorr * 1000);
+        link.Write(MainBoard.Holding.TvEnable,
+            (ushort)(tvc.Enabled ? MainBoard.Holding.TvEnableValues.Enabled : MainBoard.Holding.TvEnableValues.Disabled),
+            (ushort)(fsMt >> 16), (ushort)fsMt);
+        link.Write(MainBoard.Holding.GasUnits, (ushort)Math.Clamp(_cfg.GasDetectors.Count, 0, 3));
     }
 
     /// <summary>寫 MODEL、AI_ADDR、FS_MTORR（i32）四個連續暫存器。</summary>
@@ -170,6 +187,7 @@ public sealed class MachineService : IMachine, IHeaterReadback, IDisposable
         ushort[]? Ir(int slot) => imgs.TryGetValue(slot, out var s) && s.Online ? s.Input : null;
         bool pending = Loadlock.LastResult == MainBoard.Input.LlCmdResultValues.Sent;
         var snap = SnapshotBuilder.Build(link.Connected, Ir, _cfg, pending);
+        if (_gas.Count > 0) snap = snap with { GasReadings = _gas.Select(g => g.Last).ToList() };
         // 主控板回應了但不算在線：多半是暫存器表版本不同（例如舊版 ald-ecat 還開著）→ 告訴人員實際看到的版本
         if (link.Connected && !snap.SlotOnline[0] && imgs.TryGetValue(0, out var m0) && m0.Input.Length > 2)
             snap = snap with { MapVersionSeen = m0.Input[2] };
@@ -367,6 +385,26 @@ public sealed class MachineService : IMachine, IHeaterReadback, IDisposable
         _link.Write(MotionBoard.Holding.AxisCmd, (ushort)cmd);
     }
 
+    // ------------------------------------------------------------ 控壓閥（2026-12-17）
+    public ThrottleSetting ThrottleCommand { get; private set; } = ThrottleSetting.FullOpen;
+    public bool ThrottleValveEnabled => _cfg.ThrottleValve.Enabled;
+
+    /// <summary>控壓閥命令。沒啟用（config throttleValve.enabled = false）時不動作。主控板在 vent / 安全狀態會蓋掉。</summary>
+    public void SetThrottleValve(ThrottleSetting s)
+    {
+        if (!_cfg.ThrottleValve.Enabled) return;
+        var e = s.Validate(_cfg.ThrottleValve.GaugeFullScaleTorr).ToList();
+        if (e.Count > 0) throw new ArgumentOutOfRangeException(nameof(s), string.Join("；", e));
+        ushort pos = s.Mode == ThrottleMode.Position ? Scaling.ToRaw(s.Value, MainBoard.Holding.TvSpPositionScale, 0, 100) : (ushort)0;
+        ushort pres = s.Mode == ThrottleMode.Pressure ? Scaling.ToRaw(s.Value, MainBoard.Holding.TvSpPressureScale, 0, 10) : (ushort)0;
+        lock (_cmdLock)
+        {
+            _link.Write(MainBoard.Holding.TvSpPosition, pos, pres);   // 先寫設定值再切模式
+            _link.Write(MainBoard.Holding.TvMode, (ushort)s.Mode);
+            ThrottleCommand = s;
+        }
+    }
+
     public void SetWaferLift(bool up)
     {
         var check = Interlocks.Check(MachineAction.WaferLiftMove, _snap);
@@ -378,5 +416,9 @@ public sealed class MachineService : IMachine, IHeaterReadback, IDisposable
         }
     }
 
-    public void Dispose() => _link.Dispose();
+    public void Dispose()
+    {
+        foreach (var g in _gas) g.Dispose();
+        _link.Dispose();
+    }
 }

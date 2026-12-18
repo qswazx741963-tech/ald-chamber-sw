@@ -129,6 +129,7 @@ public partial class MainWindow
         C<Button>("BtnAxisHome").Click += async (_, _) => await Do("Heater module 原點復歸", () => _m.HeaterHomeAsync(Speed()));
         C<Button>("BtnLiftUp").Click += (_, _) => Cmd("Wafer lift 上升", () => _m.SetWaferLift(true));
         C<Button>("BtnLiftDown").Click += (_, _) => Cmd("Wafer lift 下降", () => _m.SetWaferLift(false));
+        WireThrottleGas();
     }
 
     /// <summary>手動操作為什麼鎖住（手動頁、總覽點圖示共用）；空字串 = 可操作（安全狀態只是提醒）。</summary>
@@ -189,5 +190,6 @@ public partial class MainWindow
         C<TextBlock>("TxtAxisInfo").Text = $"位置 {s.HeaterPosSteps} step  狀態 {s.HeaterAxis}\n" +
             $"{(s.HeaterDown ? "下位" : s.HeaterAtProcess ? "Process 位置" : "中間")}";
         C<TextBlock>("TxtLiftInfo").Text = $"{(s.WaferLiftUp ? "上" : s.WaferLiftDown ? "下" : "動作中")}  交接位置 {(s.PmAtTransfer ? "是" : "否")}";
+        RenderThrottleGas(s);
     }
 }

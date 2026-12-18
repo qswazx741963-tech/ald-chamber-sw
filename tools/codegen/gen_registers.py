@@ -40,6 +40,8 @@ ECAT_PRODUCT_CODE = 0x00A1D001
 ECAT_SM_OUT_START = 0x1000 + 0x100   # SM0/SM1 mailbox 各 128 bytes 在 0x1000~0x10FF
 ECAT_PROCESS_RAM_END = 0x2000        # LAN9252：0x1000~0x1FFF 共 4 KB
 ECAT_MAX_ENTRIES = 254               # 一個 PDO 最多 254 個 entry（subindex 1~254）
+ECAT_MAX_PDOS = 4                    # 超過 254 個 entry 就拆成多個 PDO：第 k 個 PDO = 0x1600+k / 0x1A00+k，entry 物件 0x7000+k / 0x6000+k
+                                     # （2026-12-17 HR 超過 254；同一個 SM 內依序排列，process data 仍是連續的一整塊）
 
 BANNER = "自動產生，請勿手改。來源：shared/modbus/registers.yaml"
 WIDTH = {"u16": 1, "i16": 1, "i32": 2}
@@ -349,8 +351,8 @@ def ecat_layout(data):
     if in_start + 3 * tx > ECAT_PROCESS_RAM_END:
         sys.exit(f"EtherCAT PDO 太大：RxPDO {rx} B、TxPDO {tx} B，3-buffer 放不進 LAN9252 4 KB process RAM")
     for area, n in (("holding", rx // 2), ("input", tx // 2)):
-        if n > ECAT_MAX_ENTRIES:
-            sys.exit(f"EtherCAT {area} 有 {n} 個 entry，超過單一 PDO 上限 {ECAT_MAX_ENTRIES}，需要拆成兩個 PDO")
+        if n > ECAT_MAX_ENTRIES * ECAT_MAX_PDOS:
+            sys.exit(f"EtherCAT {area} 有 {n} 個 entry，超過 {ECAT_MAX_PDOS} 個 PDO × {ECAT_MAX_ENTRIES} 的上限")
     return rx, tx, out_start, in_start
 
 
@@ -359,8 +361,10 @@ def gen_h_pdo(data):
     L = [f"/* {BANNER} */", "#pragma once", "#include <stdint.h>", "",
          "/*",
          " * EtherCAT PDO ↔ 暫存器表對應（主控板從站與 IPC 主站共用）",
-         " *   RxPDO 0x1600（主站 → 主控板）：所有 HR，entry = 0x7000:n，每個 16 bit",
-         " *   TxPDO 0x1A00（主控板 → 主站）：所有 IR，entry = 0x6000:n，每個 16 bit",
+         " *   RxPDO 0x1600+k（主站 → 主控板）：所有 HR，entry = 0x7000+k:n，每個 16 bit",
+         " *   TxPDO 0x1A00+k（主控板 → 主站）：所有 IR，entry = 0x6000+k:n，每個 16 bit",
+         f" *   每個 PDO 最多 {ECAT_MAX_ENTRIES} 個 entry：第 i 個 word（0 起算）在第 i / {ECAT_MAX_ENTRIES} 個 PDO、subindex i % {ECAT_MAX_ENTRIES} + 1",
+         " *   多個 PDO 在同一個 SM 內依序排列，process data 仍是連續的一整塊",
          " * 每一段 { 槽號, 區內起始位址, 長度(word), PDO 內 word 偏移 }；PDO 內順序 = 槽號、位址遞增",
          " */",
          f"#define ALD_ECAT_VENDOR_ID     0x{ECAT_VENDOR_ID:08X}u  /* TODO ETG 申請 */",
@@ -371,7 +375,10 @@ def gen_h_pdo(data):
          "#define ALD_PDO_RX_INDEX       0x1600u",
          "#define ALD_PDO_TX_INDEX       0x1A00u",
          "#define ALD_PDO_RX_OBJ         0x7000u",
-         "#define ALD_PDO_TX_OBJ         0x6000u", "",
+         "#define ALD_PDO_TX_OBJ         0x6000u",
+         f"#define ALD_PDO_MAX_ENTRIES    {ECAT_MAX_ENTRIES}u",
+         f"#define ALD_PDO_RX_PDO_COUNT   {(rx_b // 2 + ECAT_MAX_ENTRIES - 1) // ECAT_MAX_ENTRIES}u",
+         f"#define ALD_PDO_TX_PDO_COUNT   {(tx_b // 2 + ECAT_MAX_ENTRIES - 1) // ECAT_MAX_ENTRIES}u", "",
          "typedef struct { uint8_t slot; uint16_t addr; uint16_t len; uint16_t pdo_off; } ald_pdo_seg_t;", ""]
     for area, tag in (("holding", "RX"), ("input", "TX")):
         segs = pdo_segments(data, area)
@@ -414,12 +421,16 @@ def gen_esi(data):
          f'        <Sm DefaultSize="{tx_b}" StartAddress="#x{in_start:04X}" ControlByte="#x20" Enable="1">Inputs</Sm>']
     for area, tag, idx, obj, sm, name in (("holding", "RxPdo", 0x1600, 0x7000, 2, "Holding registers (IPC -> main board)"),
                                          ("input", "TxPdo", 0x1A00, 0x6000, 3, "Input registers (main board -> IPC)")):
-        L += [f'        <{tag} Fixed="1" Mandatory="1" Sm="{sm}">',
-              f"          <Index>#x{idx:04X}</Index>", f"          <Name>{name}</Name>"]
-        for i, (slot, bname, addr, label) in enumerate(pdo_entries(data, area), start=1):
-            L.append(f"          <Entry><Index>#x{obj:04X}</Index><SubIndex>{i}</SubIndex><BitLen>16</BitLen>"
-                     f"<Name>{escape(f'S{slot}.{bname}.{label}')}</Name><DataType>UINT</DataType></Entry>")
-        L.append(f"        </{tag}>")
+        ents = pdo_entries(data, area)
+        for k in range(0, len(ents), ECAT_MAX_ENTRIES):
+            part = k // ECAT_MAX_ENTRIES
+            L += [f'        <{tag} Fixed="1" Mandatory="1" Sm="{sm}">',
+                  f"          <Index>#x{idx + part:04X}</Index>",
+                  f"          <Name>{name}{'' if part == 0 else f' (part {part + 1})'}</Name>"]
+            for i, (slot, bname, addr, label) in enumerate(ents[k:k + ECAT_MAX_ENTRIES], start=1):
+                L.append(f"          <Entry><Index>#x{obj + part:04X}</Index><SubIndex>{i}</SubIndex><BitLen>16</BitLen>"
+                         f"<Name>{escape(f'S{slot}.{bname}.{label}')}</Name><DataType>UINT</DataType></Entry>")
+            L.append(f"        </{tag}>")
     L += ["        <Mailbox DataLinkLayer=\"1\"><CoE SdoInfo=\"1\" PdoAssign=\"0\" PdoConfig=\"0\"/></Mailbox>",
           '        <Eeprom><ByteSize>2048</ByteSize><ConfigData>080C0300C80000000000</ConfigData></Eeprom>',
           "      </Device>", "    </Devices>", "  </Descriptions>", "</EtherCATInfo>", ""]

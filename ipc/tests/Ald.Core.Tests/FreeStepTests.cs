@@ -99,7 +99,7 @@ public class FreeStepTests
     {
         var r = Free();
         var back = RecipeFile.Parse(RecipeFile.ToJson(r));
-        Assert.Equal(5, back.SchemaVersion);
+        Assert.Equal(DataFormat.Recipe, back.SchemaVersion);
         Assert.Equal(r.Loops, back.Loops);
         Assert.Equal(PumpMode.Process, back.Steps[1].Pumping);
         Assert.True(back.Steps[1].Purge);

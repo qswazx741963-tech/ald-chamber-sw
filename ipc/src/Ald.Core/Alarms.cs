@@ -33,6 +33,25 @@ public sealed class AlarmManager
         _denyText = denyText ?? (b => $"0x{b:X8}");
         _heaterNames = cfg.Heaters.Channels.Select(h => h.Name).ToArray();
         _heaterUsed = cfg.Heaters.Channels.Select(h => h.LimitDegC > 0).ToArray();
+        _gasCfg = cfg.GasDetectors.Take(3).ToArray();
+        _tvConfigured = cfg.ThrottleValve.Enabled;
+    }
+
+    private readonly GasDetectorConfig[] _gasCfg;
+    private readonly bool _tvConfigured;
+    private DateTime? _tvLinkBadSince;
+    /// <summary>控壓閥沒回應超過這麼久才報警（剛啟用 / 開機時 IQ+ 還沒回第一筆）。</summary>
+    public static readonly TimeSpan TvLinkDelay = TimeSpan.FromSeconds(3);
+
+    private static string GasName(GasDetectorConfig g, int u) => $"氣體偵測器 {u}{(g.Location.Length > 0 ? $"（{g.Location}）" : g.Name.Length > 0 ? $"（{g.Name}）" : "")}";
+
+    /// <summary>警報中的通道濃度（有 Modbus TCP 讀值才有），例「NH3 30 ppm」。</summary>
+    private static string GasDetail(MachineSnapshot s, int u, Func<GasChannelReading, bool> pick)
+    {
+        var r = s.GasReadings.FirstOrDefault(x => x.Unit == u);
+        if (r is not { Online: true }) return "";
+        var hit = r.Channels.Where(pick).Select(c => $"{c.Gas} {c.Value:G3} {c.Unit}").ToList();
+        return hit.Count > 0 ? "：" + string.Join("、", hit) : "";
     }
 
     private readonly object _lock = new();
@@ -109,6 +128,26 @@ public sealed class AlarmManager
             if (!s.ChamberLidClosed) yield return new("PM_LID", AlarmLevel.Warning, "真空", "Chamber lid 未關");
             if (s.ChamberGaugeStatus is GaugeStatus.Fault or GaugeStatus.Offline or GaugeStatus.NotConfigured)
                 yield return new("PM_GAUGE", AlarmLevel.Alarm, "真空", $"PM 互鎖壓力計異常（{s.ChamberGaugeStatus}）");
+        }
+        // 控壓閥（2026-12-17）
+        if (_tvConfigured && s.TvEnabled)
+        {
+            if (s.TvOnline) _tvLinkBadSince = null;
+            else if ((_tvLinkBadSince ??= s.Time) is { } t0 && s.Time - t0 >= TvLinkDelay)
+                yield return new("TV_LINK", AlarmLevel.Alarm, "真空", "控壓閥（IQ+）RS-232 沒有回應");
+            if (s.TvFault) yield return new("TV_FAULT", AlarmLevel.Alarm, "真空", "控壓閥控制器故障（IQ+ Fault 輸出）");
+        }
+        // 氣體偵測器（Midas-M，2026-12-17）：硬線 DI 為準，濃度有讀到才附上
+        for (int i = 0; i < _gasCfg.Length && i < s.GasRelays.Length; i++)
+        {
+            int u = i + 1;
+            var g = s.GasRelays[i];
+            string name = GasName(_gasCfg[i], u);
+            if (g.Al2) yield return new($"GAS{u}_AL2", AlarmLevel.Alarm, "氣體偵測", $"{name} 第二段警報（AL2）{GasDetail(s, u, c => c.Al2)}，已進安全狀態（關前驅物、RF、加熱）");
+            else if (g.Al1) yield return new($"GAS{u}_AL1", AlarmLevel.Warning, "氣體偵測", $"{name} 第一段警報（AL1）{GasDetail(s, u, c => c.Al1)}，不准開始新的製程");
+            if (g.Fault) yield return new($"GAS{u}_FAULT", AlarmLevel.Alarm, "氣體偵測", $"{name} 故障或斷線（Fault），已進安全狀態");
+            if (_gasCfg[i].Host.Length > 0 && s.GasReadings.FirstOrDefault(x => x.Unit == u) is { Online: false })
+                yield return new($"GAS{u}_LINK", AlarmLevel.Warning, "氣體偵測", $"{name} 網路讀值中斷（只影響顯示，硬線互鎖照常）");
         }
         // 加熱
         if (s.SlotOnline[2])

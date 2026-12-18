@@ -295,6 +295,9 @@ public sealed record ProcessStep
     public double Rf2W { get; init; }
     /// <summary>O3 產生器 %（null = 沿用），只能放在重複區段第一步或區段外。</summary>
     public double? O3Pct { get; init; }
+    /// <summary>控壓閥（第 6 版，2026-12-17）：null = 沿用上一步。抽底壓自動全開；回填時主控板強制關。
+    /// 這步開始時設定；控壓要穩定可接一步「到壓力結束」。機台沒裝控壓閥時忽略。</summary>
+    public ThrottleSetting? Throttle { get; init; }
     /// <summary>通氣：這步的時間。抽真空 / 確認溫度 / 回填：最大時間（逾時就失敗）。ALD：最大時間，0 = 自動（預估 ×1.2 + 30 s）。</summary>
     public double TimeS { get; init; }
     /// <summary>這步開始時設定的 MFC（config 單位）。null 或某通道 null = 沿用上一步。只有通氣、ALD 用。</summary>
@@ -308,7 +311,7 @@ public sealed record ProcessStep
 
     /// <summary>能不能放進製程板區段：依時間結束、0.001–60 s、不改抽氣、不確認溫度。</summary>
     [JsonIgnore] public bool IsFastCapable => Ald is null && End == StepEnd.Time && Pumping == PumpMode.Hold
-        && TimeS >= 0.001 && TimeS <= 60 && Valves <= 0x7F;
+        && TimeS >= 0.001 && TimeS <= 60 && Valves <= 0x7F && Throttle is null;
 
     /// <summary>依通用設定填好執行用種類與對應的參數（存檔、讀檔、執行前都會做）。</summary>
     public ProcessStep Normalized()
@@ -356,6 +359,12 @@ public sealed record ProcessStep
     {
         if (O3Pct is < 0 or > 100) yield return "O3 需在 0–100 %";
         if (Rf1W < 0 || Rf2W < 0) yield return "RF 功率不能是負數";
+        if (Throttle is { } tv)
+        {
+            foreach (var e in tv.Validate(10)) yield return e;
+            if (Kind is StepKind.PumpDown or StepKind.Vent && tv.Mode != ThrottleMode.Open)
+                yield return "抽底壓 / 回填的控壓閥由程式自動處理（抽底壓全開、回填關），請留空";
+        }
         if (Mfc is { } m)
         {
             if (!UsesMfc && m.Any(v => v is > 0)) yield return "抽底壓 / 回填會自動關氣，不能設定 MFC";

@@ -296,5 +296,19 @@
     "leakLimitMtorrPerMin": 1.0,
     "_stepTimeoutS": "每個自動步驟的逾時（s）",
     "stepTimeoutS": 1800
-  }
+  },
+  "throttleValve": {
+    "_comment": "控壓閥（2026-12-17）：Nor-Cal TBV + IQ+ 整合控制器，裝在 Dry pump 粗抽管。主控板 RS-232（9600 8N1）跟 IQ+ 通訊；PM vent 中主控板強制關（另有硬線 Close Valve In）、安全狀態強制全開。enabled=false 時主控板不送命令、配方的控壓閥設定忽略",
+    "enabled": false,
+    "model": "Nor-Cal TBV-QPDBG（IQ+，RS-232，電池備援）",
+    "gaugeFullScaleTorr": 10,
+    "_gaugeFullScaleTorr": "IQ+ 回授 CDG（CDG1）滿刻度，要跟 IQ+ 內的設定一致。IQ+ 只吃線性 0–10 V 的電容式壓力計，WRG / APGX 這類對數輸出的不能用",
+    "atSetpointTolPct": 10
+  },
+  "gasDetectors": [],
+  "_gasDetectors": "Honeywell Midas-M，0~3 台（一台 = 一個取樣點、最多 4 種氣體）。筆數會寫進主控板 HR GAS_UNITS：設了幾台，主控板就檢查幾台的硬線 DI（AL1 / AL2 / Fault，繼電器要設成平常激磁），沒接線就設會直接進安全狀態，所以接好線再加。host 空白 = 不讀濃度（只靠硬線）",
+  "_gasDetectorsExample": [
+    { "name": "Midas-M #1", "location": "氣體箱", "host": "192.168.10.21", "port": 502, "unitId": 1, "gases": ["H2", "NH3", "O2", "O3"], "floatLowWordFirst": true, "pollMs": 1000 },
+    { "name": "Midas-M #2", "location": "ALD 閥塊", "host": "192.168.10.22", "port": 502, "unitId": 1, "gases": ["H2", "NH3", "O3", ""], "floatLowWordFirst": true, "pollMs": 1000 }
+  ]
 }

@@ -42,8 +42,26 @@ public static class SnapshotBuilder
         var sys = (SystemState)m[MainBoard.Input.SysState];
         int pm = I32(m, MainBoard.Input.PmPresMtorr);
         var gst = (GaugeStatus)m[MainBoard.Input.PmGaugeStatus];
+        var tv = (MainBoard.Input.TvStatusBits)m[MainBoard.Input.TvStatus];
+        var gas = (MainBoard.Input.GasDiBits)m[MainBoard.Input.GasDi];
+        var relays = new GasRelayState[3];
+        for (int u = 0; u < 3; u++)
+            relays[u] = new((m[MainBoard.Input.GasDi] >> (3 * u) & 1) != 0, (m[MainBoard.Input.GasDi] >> (3 * u + 1) & 1) != 0,
+                            (m[MainBoard.Input.GasDi] >> (3 * u + 2) & 1) != 0);
+        bool tvOn = tv.HasFlag(MainBoard.Input.TvStatusBits.Online);
+        ushort tvP = m[MainBoard.Input.TvPressure], tvPos = m[MainBoard.Input.TvPosition];
         return s with
         {
+            TvEnabled = tv.HasFlag(MainBoard.Input.TvStatusBits.Enabled),
+            TvOnline = tvOn,
+            TvFault = tv.HasFlag(MainBoard.Input.TvStatusBits.Fault),
+            TvForcedClose = tv.HasFlag(MainBoard.Input.TvStatusBits.ForcedClose),
+            TvForcedOpen = tv.HasFlag(MainBoard.Input.TvStatusBits.ForcedOpen),
+            TvModeOut = (ThrottleMode)m[MainBoard.Input.TvModeOut],
+            TvPressureTorr = tvOn && tvP != 0xFFFF ? tvP * MainBoard.Input.TvPressureScale : double.NaN,
+            TvPositionPct = tvOn && tvPos != 0xFFFF ? tvPos * MainBoard.Input.TvPositionScale : double.NaN,
+            GasRelays = relays,
+            GasTrip = gas.HasFlag(MainBoard.Input.GasDiBits.Trip),
             SysState = sys,
             SafeState = sys == SystemState.Safe || sys == SystemState.Boot,
             EmoOk = di.HasFlag(MainBoard.Input.DiBits.EmoOk),

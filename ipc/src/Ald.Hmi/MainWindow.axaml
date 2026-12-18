@@ -337,6 +337,10 @@
                                         <Button x:Name="BtnLiftDown" Content="下降" Margin="0,0,6,6" />
                                     </WrapPanel>
                                     <TextBlock x:Name="TxtLiftInfo" FontFamily="monospace" FontSize="12" />
+                                    <!-- 控壓閥操作在管路圖 TV 圖示上（2026-12-18）；這裡只放氣體偵測器 -->
+                                    <TextBlock Text="氣體偵測（Midas-M）" FontSize="16" FontWeight="Bold" Margin="0,8,0,0" />
+                                    <TextBlock x:Name="TxtGasInfo" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
+                                    <Button x:Name="BtnGasReset" Content="復歸偵測器閂鎖警報…" Margin="0,0,6,6" />
                                 </StackPanel>
                             </Grid>
                         </ScrollViewer>

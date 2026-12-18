@@ -190,6 +190,7 @@ public static class RecipeText
         string valves = st.Valves != 0 ? $"，開 {AldStepText.Valves(st.Valves).Replace('V', 'V')}" : "";
         string purge = st.Purge ? "，PURGE 開" : "";
         string o3 = st.O3Pct is { } o ? $"，O3 {o:0.#} %" : "";
+        if (st.Throttle is { } tv) pump += $"控壓閥{tv}，";
         return st.Kind switch
         {
             StepKind.PumpDown => $"Turbo 抽底壓到 {st.Pump?.BaseTorr:G3} Torr（最多 {st.TimeS:0} s）",

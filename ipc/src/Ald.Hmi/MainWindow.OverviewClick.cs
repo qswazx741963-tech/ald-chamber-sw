@@ -156,6 +156,40 @@ public partial class MainWindow
             Op(pump ? "啟動" : "開", () => Cmd($"{text} {(pump ? "啟動" : "開")}", () => m.SetVacuum(m.VacuumCommand | bit)));
             Op(pump ? "停止" : "關", () => Cmd($"{text} {(pump ? "停止" : "關")}", () => m.SetVacuum(m.VacuumCommand & ~bit)));
         }
+        else if (id == "TV")                             // 控壓閥（2026-12-18 使用者：操作放在圖示上，不另開區塊）
+        {
+            title.Text = "控壓閥 TV（Nor-Cal TBV，Dry pump 粗抽管）";
+            stateFn = s => ThrottleLine(s).Replace("控壓閥 ", "") + $"\n命令 {m.ThrottleCommand}　PM {PmP(s)} Torr"
+                + "\nvent 時主控板強制關、安全狀態強制全開";
+            var cmb = new ComboBox { ItemsSource = new[] { TvModeText[3], TvModeText[2] }, SelectedIndex = 0, Width = 110 };
+            var num = new NumericUpDown { Minimum = 0, FormatString = "0.###", ShowButtonSpinner = false, Width = 90 };
+            var unit = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+            double fs = Math.Min(cfg.ThrottleValve.GaugeFullScaleTorr, 10);
+            void Limits()
+            {
+                bool pres = cmb.SelectedIndex == 0;
+                num.Maximum = pres ? (decimal)fs : 100;
+                num.Increment = pres ? 0.1m : 1m;
+                unit.Text = pres ? "Torr" : "%";
+                var c = m.ThrottleCommand;
+                num.Value = pres ? (c.Mode == ThrottleMode.Pressure ? (decimal)c.Value : 1m)
+                                 : (c.Mode == ThrottleMode.Position ? (decimal)c.Value : 50m);
+            }
+            cmb.SelectionChanged += (_, _) => Limits();
+            Limits();
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            row.Children.Add(cmb); row.Children.Add(num); row.Children.Add(unit);
+            extra.Children.Add(row);
+            ops.Add(cmb); ops.Add(num);
+            Op("套用", () =>
+            {
+                double v = (double)(num.Value ?? 0);
+                var st = cmb.SelectedIndex == 0 ? new ThrottleSetting(ThrottleMode.Pressure, v) : new ThrottleSetting(ThrottleMode.Position, v);
+                Cmd($"控壓閥 → {st}", () => m.SetThrottleValve(st));
+            });
+            Op("全開", () => Cmd("控壓閥全開", () => m.SetThrottleValve(ThrottleSetting.FullOpen)));
+            Op("全關", () => Cmd("控壓閥全關", () => m.SetThrottleValve(new ThrottleSetting(ThrottleMode.Close))));
+        }
         else if (id == "PM")
         {
             title.Text = "PM（製程腔體）";

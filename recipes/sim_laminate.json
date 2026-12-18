@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "_comment": "模擬器用：兩段疊層（A ×10 → B ×5），第 2 段 Purge 時 MFC2 切到 100 sccm、脈衝前切回 20。正式機請勿直接使用。（2026-12-17 轉成第 5 版：ALD 改成一般步驟 + 重複區段）",
   "name": "模擬疊層測試",
   "description": "兩段 ALD + 每步切換 MFC 的示範",

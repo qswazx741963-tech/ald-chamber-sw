@@ -1,5 +1,5 @@
 # =====================================================================
-#  ALD Chamber 暫存器定義（唯一來源 / Single source of truth）— map_version 4
+#  ALD Chamber 暫存器定義（唯一來源 / Single source of truth）— map_version 5
 #  改完執行：python tools/codegen/gen_registers.py
 #
 #  ■ 架構（方案 A，2026-11-10）
@@ -32,7 +32,7 @@
 #                              HR 100-199 參數區
 #  ※ 待確認項目標 TODO
 # =====================================================================
-map_version: 4
+map_version: 5
 slot_stride: 200          # 每槽在 IR、HR 各占 200 個位址
 max_slots: 6              # 槽 0 = 主控板 + 槽 1~5 執行板（最多 5 塊，背板 6 槽）；CAN ID / SLOT_ID 仍保留 4 bit，日後要加槽只改這裡
 
@@ -83,16 +83,28 @@ boards:
       - name: IL_DENY2
         addr: 15
         desc: "IL_DENY 的延伸（16 個 bit 不夠用）"
-        bits: [TURBO_GV_OPEN, ARM_MOVING, HEATER_NOT_DOWN, LL_ROUGHING, PM_ROUGHING, FORELINE_TIMEOUT, FORELINE_HIGH, FORELINE_TRIP, PM_PRES_HIGH]
+        bits: [TURBO_GV_OPEN, ARM_MOVING, HEATER_NOT_DOWN, LL_ROUGHING, PM_ROUGHING, FORELINE_TIMEOUT, FORELINE_HIGH, FORELINE_TRIP, PM_PRES_HIGH, GAS_ALARM]
       - name: DO_OUT
         addr: 16
         desc: "燈塔 / 蜂鳴器實際輸出（安全狀態主控板強制紅燈；IPC 斷線時只亮紅燈）"
         bits: [BUZZER, TOWER_RED, TOWER_YELLOW, TOWER_GREEN, TOWER_BLUE]
+      # ---- 氣體偵測器（Honeywell Midas-M，2026-12-17）：繼電器乾接點硬線進主控板 DI，1 = 該狀態成立
+      - name: GAS_DI
+        addr: 17
+        desc: "Midas-M 1~3 號的 AL1 / AL2 / Fault（只看 HR GAS_UNITS 台數內的）。AL2 或 Fault 持續 GAS_DEBOUNCE_MS → 主控板進安全狀態（加熱一起斷）；AL1 只擋開始製程 / RF"
+        bits: [U1_AL1, U1_AL2, U1_FAULT, U2_AL1, U2_AL2, U2_FAULT, U3_AL1, U3_AL2, U3_FAULT, TRIP]
 
-      # ---- Throttle valve：目前製程不需要（2026-11-11），位址保留給日後擴充，韌體不驅動
-      - { name: TV_PRESSURE, addr: 30, scale: 0.001, unit: Torr }
-      - { name: TV_POSITION, addr: 31, scale: 0.1, unit: "%" }
-      - { name: TV_STATUS,   addr: 32 }
+      # ---- Throttle valve（控壓閥）：Nor-Cal TBV + IQ+ 整合控制器，RS-232 9600 8N1（2026-12-17 啟用，HR TV_ENABLE）
+      - { name: TV_PRESSURE, addr: 30, scale: 0.001, unit: Torr, desc: "IQ+ 回報的 CDG 壓力（R5，% 滿刻度 × TV_GAUGE_FS_MTORR）" }
+      - { name: TV_POSITION, addr: 31, scale: 0.1, unit: "%", desc: "閥開度（R6），0 = 全關" }
+      - name: TV_STATUS
+        addr: 32
+        desc: "ONLINE = 1 s 內有收到 IQ+ 回覆；FAULT = IQ+ Fault Status Out（硬線 DI）；FORCED_* = 主控板蓋過 IPC 的命令"
+        bits: [ONLINE, FAULT, FORCED_CLOSE, FORCED_OPEN, ENABLED]
+      - name: TV_MODE_OUT
+        addr: 33
+        desc: "主控板實際送給閥的模式（互鎖可能蓋掉 IPC 的 TV_MODE）"
+        values: { OPEN: 0, CLOSE: 1, POSITION: 2, PRESSURE: 3 }
 
       # ---- RF 1 / RF 2（主控板 UART）：預計用鎧泰科技 600 W / 300 W，介面待確認
       - { name: RF_FWD_W,  addr: 40, count: 2, unit: W }
@@ -147,12 +159,18 @@ boards:
         addr: 10
         desc: "燈塔 / 蜂鳴器命令（IPC 決定燈號與閃爍）"
         bits: [BUZZER, TOWER_RED, TOWER_YELLOW, TOWER_GREEN, TOWER_BLUE]
-      # ---- Throttle valve（保留，目前不用）
+      # ---- Throttle valve（控壓閥，2026-12-17 啟用）。互鎖：PM vent 中強制關（另加硬線 Close Valve In）；安全狀態強制全開（讓 N2 purge 繼續抽走）
       - name: TV_MODE
         addr: 20
         values: { OPEN: 0, CLOSE: 1, POSITION: 2, PRESSURE: 3 }
       - { name: TV_SP_POSITION, addr: 21, scale: 0.1,   unit: "%",  min: 0, max: 100 }
-      - { name: TV_SP_PRESSURE, addr: 22, scale: 0.001, unit: Torr, min: 0, max: 10 }
+      - { name: TV_SP_PRESSURE, addr: 22, scale: 0.001, unit: Torr, min: 0, max: 10, desc: "壓力設定值；不可超過 TV_GAUGE_FS_MTORR" }
+      - name: TV_ENABLE
+        addr: 23
+        default: DISABLED
+        desc: "控壓閥是否安裝（config throttleValve.enabled）。DISABLED = 主控板不送任何命令、不輪詢"
+        values: { DISABLED: 0, ENABLED: 1 }
+      - { name: TV_GAUGE_FS_MTORR, addr: 24, type: i32, unit: mTorr, min: 100, max: 1000000, default: 10000, desc: "IQ+ 回授 CDG（CDG1）滿刻度，預設 10 Torr = 10000；要跟 IQ+ 內的設定（N1）一致" }
       # ---- RF
       - name: RF_ON
         addr: 30
@@ -214,6 +232,9 @@ boards:
       - { name: IL_FL_MAX_MTORR,   addr: 175, unit: mTorr, min: 0, max: 60000, default: 5000, desc: "前級上限（暫定 5 Torr），0 = 不檢查" }
       - { name: IL_FL_DEBOUNCE_MS, addr: 176, unit: ms, min: 0, max: 10000, default: 2000, desc: "超過門檻要持續多久才動作，預設 2000" }
       - { name: IL_GV_MAX_MTORR,   addr: 177, unit: mTorr, min: 0, max: 60000, default: 1000, desc: "開 Turbo GV 時 PM 壓力上限（預設 1 Torr），0 = 不檢查" }
+      # ---- 氣體偵測器 Midas-M（2026-12-17）：濃度由 IPC 用 Modbus TCP 直接讀（只顯示 / 記錄），互鎖走這裡的硬線 DI
+      - { name: GAS_UNITS, addr: 180, min: 0, max: 3, default: 0, desc: "安裝台數 0~3（config gasDetectors 筆數），0 = 沒裝、不檢查" }
+      - { name: GAS_DEBOUNCE_MS, addr: 181, unit: ms, min: 0, max: 5000, default: 500, desc: "AL2 / Fault 要持續多久才進安全狀態，預設 500" }
 
   # ------------------------------------------------------------------
   process:

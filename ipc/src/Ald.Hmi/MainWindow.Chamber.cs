@@ -153,6 +153,8 @@ public partial class MainWindow
         }
         t.AppendLine($"PM 壓力                    {PmP(s)} Torr");
         t.AppendLine($"Foreline                   {P(s.ForelineTorr)} Torr");
+        if (_m.Config.ThrottleValve.Enabled) t.AppendLine(ThrottleLine(s));
+        if (GasLine(s) is { Length: > 0 } gl) t.AppendLine(gl);
         t.Append($"ALD 閥 {AldStepText.Valves(s.AldValves)}　PURGE {(s.AldPurgeOpen ? "開" : "關")}");
         C<TextBlock>("TxtMonSpPv").Text = t.ToString();
     }

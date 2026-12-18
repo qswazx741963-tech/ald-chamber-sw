@@ -20,7 +20,8 @@ public sealed record OverviewModel(
     string[] ValveNames,
     int ValveCount,
     double ChuckTempC, double? ChuckSpC,
-    WaferStage LlStage = WaferStage.Unprocessed, WaferStage PmStage = WaferStage.Unprocessed);
+    WaferStage LlStage = WaferStage.Unprocessed, WaferStage PmStage = WaferStage.Unprocessed,
+    bool TvInstalled = false);
 
 /// <summary>晶圓處理狀態（規格書 3.5 #5，全機同一套顏色）：藍 未處理 / 紫 處理中 / 綠 完成 / 紅 中止；橘 = 位置不明；白虛線 = 無片。</summary>
 public enum WaferStage { Unprocessed, Processing, Done, Aborted }
@@ -86,7 +87,8 @@ public sealed class OverviewView : Control
     private static readonly Rect TurboBox = new(600, 452, 80, 62), TurboSt = new(688, 448, 110, 94), DryBox = new(560, 610, 110, 46);
     private static readonly Rect Panel = new(806, 336, 174, 332);
     private static readonly Point PurgeV = new(400, 20), LlRoughV = new(90, 470), LlVentV = new(200, 470), VentV = new(400, 470),
-        RoughV = new(560, 470), GvV = new(640, 410), ForeV = new(640, 575);
+        RoughV = new(560, 470), GvV = new(640, 410), ForeV = new(640, 575), TvV = new(560, 548);
+    private static readonly Rect TvBox = new(424, 526, 120, 44);
 
     /// <summary>可點的區域。小的放前面，先比對到小的。</summary>
     private static (string, Rect)[] BuildHits(int n)
@@ -101,6 +103,7 @@ public sealed class OverviewView : Control
         l.Add(($"Vac:{VacuumOutputs.TurboGv}", new Rect(GvV.X - 18, 390, 84, 52)));
         l.Add(($"Vac:{VacuumOutputs.TurboRough}", new Rect(ForeV.X - 14, 557, 100, 36)));
         l.Add(($"Vac:{VacuumOutputs.TurboOn}", new Rect(TurboBox.X - 2, TurboSt.Y - 2, TurboSt.Right - TurboBox.X + 4, TurboSt.Height + 4)));
+        l.Add(("TV", new Rect(TvBox.X - 2, TvBox.Y - 2, TvV.X + 18 - TvBox.X, TvBox.Height + 4)));
         l.Add(($"Vac:{VacuumOutputs.DryPumpOn}", DryBox.Inflate(2)));
         l.Add(("LlRough", new Rect(38, 444, 72, 54)));
         l.Add(("LlVent", new Rect(LlVentV.X - 14, 444, 72, 54)));
@@ -139,7 +142,7 @@ public sealed class OverviewView : Control
     {
         if (_m is null) return null;
         var d = ToDesign(screen);
-        foreach (var (id, r) in _hits) if (r.Contains(d) && InScope(id)) return id;
+        foreach (var (id, r) in _hits) if (r.Contains(d) && InScope(id) && (id != "TV" || _m.TvInstalled)) return id;
         return null;
     }
 
@@ -215,7 +218,7 @@ public sealed class OverviewView : Control
     /// 抽氣 = Dry pump 運轉時，開著的 Chamber 粗抽 / LL 粗抽 / 前級閥那一路；Turbo 全速 + 前級通 + Iso Valve 開，Chamber → Turbo 那段也算。
     /// Vent = Vent 閥開時 VENT N2 → 該腔體。
     /// </summary>
-    public static List<(Point[] Pts, bool Flow)> FlowSegments(MachineSnapshot s, int n)
+    public static List<(Point[] Pts, bool Flow)> FlowSegments(MachineSnapshot s, int n, bool tv = false)
     {
         var segs = new List<(Point[], bool)>();
         void Add(bool flow, params (double X, double Y)[] p) => segs.Add((p.Select(q => new Point(q.X, q.Y)).ToArray(), flow));
@@ -256,7 +259,8 @@ public sealed class OverviewView : Control
         bool turbo = fore && s.TurboAtSpeed && s.TurboGateOpened;
         Add(turbo, (PmBox.Right, 380), (640, 380), (640, TurboBox.Y));
         Add(fore, (640, TurboBox.Bottom), (640, DryBox.Y));
-        Add(dry && vo.HasFlag(VacuumOutputs.ChamberRough), (560, PmBox.Bottom), (560, DryBox.Y));
+        bool tvOpen = !tv || (s.TvEnabled && !double.IsNaN(s.TvPositionPct) && s.TvPositionPct > 0.5);
+        Add(dry && vo.HasFlag(VacuumOutputs.ChamberRough) && tvOpen, (560, PmBox.Bottom), (560, DryBox.Y));
         Add(dry && s.LoadlockFresh && s.LoadlockRoughOpen, (90, LlBox.Bottom), (90, 640), (DryBox.X, 640));
 
         // Vent（共用 VENT N2）
@@ -281,7 +285,7 @@ public sealed class OverviewView : Control
         int n = Math.Clamp(m.ValveCount, 1, 7);
 
         // ---------------- 管線：先畫灰色，有流通的再蓋綠色；元件蓋在管線上面
-        var segs = FlowSegments(s, n);
+        var segs = FlowSegments(s, n, m.TvInstalled);
         foreach (var (pts, _) in segs) Poly(g, PipePen, pts);
         foreach (var (pts, f) in segs) if (f) Poly(g, FlowPen, pts);
 
@@ -410,6 +414,9 @@ public sealed class OverviewView : Control
         if (conn && s.LoadlockRoughOpen && tCmd && !vo.HasFlag(VacuumOutputs.TurboRough))
             TextM(g, "LL 粗抽中暫關", 704, 591, 11, Moving, bold: true);
 
+        // ---------------- 控壓閥（Nor-Cal TBV，Chamber 粗抽閥 → Dry pump 之間，2026-12-18 使用者：操作放在圖示上）
+        if (m.TvInstalled) DrawTv(g, s, conn);
+
         // ---------------- Dry pump
         bool dCmd = vo.HasFlag(VacuumOutputs.DryPumpOn);
         var dFill = s.DryPumpAlarm ? Alarm : s.DryPumpRunning ? On : dCmd ? Moving : Off;
@@ -455,6 +462,27 @@ public sealed class OverviewView : Control
     private static void Poly(DrawingContext g, Pen pen, Point[] p)
     {
         for (int i = 1; i < p.Length; i++) g.DrawLine(pen, p[i - 1], p[i]);
+    }
+
+    /// <summary>蝴蝶閥符號（圓 + 斜線，斜度跟開度走）＋ 左邊數值框：開度 % / 壓力 Torr / 模式。</summary>
+    private static void DrawTv(DrawingContext g, MachineSnapshot s, bool conn)
+    {
+        bool bad = conn && s.TvEnabled && (!s.TvOnline || s.TvFault);
+        double pos = double.IsNaN(s.TvPositionPct) ? 0 : Math.Clamp(s.TvPositionPct, 0, 100);
+        var fill = !conn || !s.TvEnabled ? Off : bad ? Alarm : pos > 0.5 ? On : Closed;
+        g.DrawEllipse(Brushes.White, bad ? AlarmPen : Outline, TvV, 12, 12);
+        // 關 = 水平（擋住垂直管），全開 = 垂直
+        double a = pos / 100 * Math.PI / 2, dx = Math.Cos(a) * 11, dy = Math.Sin(a) * 11;
+        g.DrawLine(new Pen(fill, 4), new Point(TvV.X - dx, TvV.Y + dy), new Point(TvV.X + dx, TvV.Y - dy));
+        TextM(g, "TV", TvV.X + 16, TvV.Y - 8, 12, Dim, bold: true);
+        g.DrawRectangle(Brushes.White, bad ? new Pen(Alarm, 2) : RoPen, TvBox, 3, 3);
+        string l1 = !conn || !s.TvEnabled ? "未啟用" : !s.TvOnline ? "通訊中斷" : s.TvFault ? "故障" : $"{pos:0.0} %";
+        string mode = s.TvForcedClose ? "強制關" : s.TvForcedOpen ? "強制開" : s.TvModeOut switch
+        {
+            ThrottleMode.Open => "全開", ThrottleMode.Close => "全關", ThrottleMode.Position => "定位", _ => "定壓",
+        };
+        TextM(g, l1, TvBox.Right - 5, TvBox.Y + 12, 13, bad ? Alarm : Ink, align: 1, bold: true);
+        TextM(g, conn && s.TvEnabled ? $"{mode} {(double.IsNaN(s.TvPressureTorr) ? "---" : s.TvPressureTorr.ToString("0.000", CultureInfo.InvariantCulture))} Torr" : "", TvBox.Right - 5, TvBox.Y + 29, 11, Dim, align: 1);
     }
 
     private static void VacValve(DrawingContext g, Point c, VacuumOutputs vo, VacuumOutputs blk, VacuumOutputs bit, bool conn)
